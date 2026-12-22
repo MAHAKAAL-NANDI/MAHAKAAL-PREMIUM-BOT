@@ -6,56 +6,61 @@ const worker = await readFile(new URL("../src/worker.js", import.meta.url), "utf
 const config = await readFile(new URL("../wrangler.toml", import.meta.url), "utf8");
 const page = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
 
-test("worker uses existing subscribers table, not a parallel users table", () => {
-  assert.match(worker, /FROM subscribers/);
-  assert.match(worker, /INTO subscribers/);
-  assert.doesNotMatch(worker, /\\b(?:FROM|INTO|UPDATE) users\\b/i);
+test("uses existing subscribers table, not a parallel users table", () => {
+  assert.ok(worker.includes("FROM subscribers"));
+  assert.ok(worker.includes("INTO subscribers"));
+  assert.doesNotMatch(worker, /\b(?:FROM|INTO|UPDATE) users\b/i);
 });
 
 test("trial is one-time and lasts three days", () => {
-  assert.match(worker, /TRIAL_SECONDS = 3 \\* DAY/);
-  assert.match(worker, /WHERE COALESCE\\(subscribers\\.trial_used, 0\\) = 0/);
+  assert.ok(worker.includes("TRIAL_SECONDS = 3 * DAY"));
+  assert.ok(worker.includes("COALESCE(subscribers.trial_used, 0) = 0"));
 });
 
 test("manual paid approval grants 24 hours", () => {
-  assert.match(worker, /PAID_SECONDS = DAY/);
-  assert.match(worker, /access_type = 'paid'/);
+  assert.ok(worker.includes("PAID_SECONDS = DAY"));
+  assert.ok(worker.includes("access_type = 'paid'"));
 });
 
-test("private webhook refuses requests until webhook secret is configured", () => {
-  assert.match(worker, /Webhook secret is not configured/);
-  assert.match(worker, /X-Telegram-Bot-Api-Secret-Token/);
+test("private webhook requires its configured secret", () => {
+  assert.ok(worker.includes("Webhook secret is not configured"));
+  assert.ok(worker.includes("X-Telegram-Bot-Api-Secret-Token"));
 });
 
-test("dashboard verifies Telegram initData server-side and enforces session freshness", () => {
-  assert.match(worker, /verifyTelegramInitData/);
-  assert.match(worker, /WebAppData/);
-  assert.match(worker, /WEBAPP_MAX_AGE_SECONDS = 86400/);
-  assert.match(worker, /auth_date/);
+test("dashboard verifies Telegram initData server-side and checks auth_date", () => {
+  assert.ok(worker.includes("verifyTelegramInitData"));
+  assert.ok(worker.includes("WebAppData"));
+  assert.ok(worker.includes("WEBAPP_MAX_AGE_SECONDS = 86400"));
+  assert.ok(worker.includes('params.get("auth_date")'));
 });
 
-test("premium market volume is returned only for active subscribers", () => {
-  assert.match(worker, /if \\(active && match\\)/);
-  assert.match(worker, /betfair_volume/);
-  assert.match(worker, /access_type/);
+test("premium volume is selected only inside the active-member branch", () => {
+  assert.ok(worker.includes("if (active && match)"));
+  assert.ok(worker.includes("SELECT betfair_volume FROM live_matches"));
+  assert.ok(worker.includes('["trial", "paid"].includes(String(row.access_type))'));
 });
 
-test("dashboard uses existing live_matches columns and subscriber schema", () => {
-  assert.match(worker, /FROM live_matches/);
-  assert.match(worker, /public_summary/);
-  assert.match(worker, /FROM subscribers/);
+test("dashboard reads the established live_matches and subscribers tables", () => {
+  assert.ok(worker.includes("FROM live_matches"));
+  assert.ok(worker.includes("public_summary"));
+  assert.ok(worker.includes("FROM subscribers"));
+  assert.ok(!worker.includes("CREATE TABLE users"));
 });
 
-test("static member page is served through same Worker origin", () => {
-  assert.match(config, /directory = ".\\/public"/);
-  assert.match(config, /binding = "ASSETS"/);
-  assert.match(worker, /env\\.ASSETS\\.fetch/);
-  assert.match(page, /\\/api\\/dashboard/);
-  assert.match(page, /\\/api\\/trial/);
+test("same-origin assets and API endpoints are configured", () => {
+  assert.ok(config.includes('directory = "./public"'));
+  assert.ok(config.includes('binding = "ASSETS"'));
+  assert.ok(worker.includes("env.ASSETS.fetch(request)"));
+  assert.ok(page.includes("post('/api/dashboard')"));
+  assert.ok(page.includes("post('/api/trial')"));
 });
 
-test("deployment config retains existing D1 binding and scheduled expiry", () => {
-  assert.match(config, /binding = "MAHAKAAL_DB"/);
-  assert.match(config, /\\*\\/5 \\* \\* \\* \\*/);
-  assert.match(config, /REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID/);
+test("bot can show a WebApp launch button when WEBAPP_URL is configured", () => {
+  assert.ok(worker.includes("web_app: { url: appUrl.toString() }"));
+});
+
+test("deployment config retains the existing D1 binding and scheduled expiry", () => {
+  assert.ok(config.includes('binding = "MAHAKAAL_DB"'));
+  assert.ok(config.includes('crons = ["*/5 * * * *"]'));
+  assert.ok(config.includes("REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"));
 });
