@@ -1,9 +1,13 @@
 const DAY = 86400;
 const TRIAL_SECONDS = 3 * DAY;
 const PAID_SECONDS = DAY;
+const WEBAPP_MAX_AGE_SECONDS = 86400;
 
 function json(data, status = 200) {
-  return new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+  });
 }
 function required(env, key) {
   const value = env[key];
@@ -43,7 +47,79 @@ async function issueInvite(env, userId) {
   });
   return invite.invite_link;
 }
-async function startTrial(env, user, chatId) {
+
+// Validate Telegram Mini App initData on the server. Never trust initDataUnsafe.
+async function verifyTelegramInitData(initData, env) {
+  if (typeof initData !== "string" || !initData || initData.length > 8192) {
+    throw new Error("Telegram session is missing. Open this page inside the Telegram bot.");
+  }
+  const params = new URLSearchParams(initData);
+  const receivedHash = params.get("hash");
+  if (!receivedHash || !/^[a-f0-9]{64}$/i.test(receivedHash)) throw new Error("Invalid Telegram signature.");
+  params.delete("hash");
+  const entries = [...params.entries()].sort(([a], [b]) => a.localeCompare(b));
+  const dataCheckString = entries.map(([key, value]) => `${key}=${value}`).join("\n");
+  const encoder = new TextEncoder();
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw", encoder.encode("WebAppData"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const secret = await crypto.subtle.sign("HMAC", cryptoKey, encoder.encode(required(env, "TELEGRAM_BOT_TOKEN")));
+  const signingKey = await crypto.subtle.importKey(
+    "raw", secret, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", signingKey, encoder.encode(dataCheckString)));
+  const expectedHash = [...signature].map(byte => byte.toString(16).padStart(2, "0")).join("");
+  let mismatch = expectedHash.length ^ receivedHash.length;
+  for (let i = 0; i < Math.min(expectedHash.length, receivedHash.length); i++) {
+    mismatch |= expectedHash.charCodeAt(i) ^ receivedHash.toLowerCase().charCodeAt(i);
+  }
+  if (mismatch !== 0) throw new Error("Telegram identity verification failed.");
+  const authDate = Number(params.get("auth_date"));
+  const now = Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(authDate) || authDate > now + 60 || now - authDate > WEBAPP_MAX_AGE_SECONDS) {
+    throw new Error("Telegram session expired. Reopen the page from the bot.");
+  }
+  let user;
+  try { user = JSON.parse(params.get("user") || "null"); } catch { user = null; }
+  if (!user || !/^\d+$/.test(String(user.id || ""))) throw new Error("Telegram user identity is unavailable.");
+  return user;
+}
+
+async function dashboardData(env, user) {
+  const now = Math.floor(Date.now() / 1000);
+  const row = await subscriber(env, user.id);
+  const active = Boolean(row && Number(row.access_until || 0) > now &&
+    ["trial", "paid"].includes(String(row.access_type)));
+  const match = await env.MAHAKAAL_DB.prepare(
+    "SELECT match_id, team_1, team_2, match_date, start_time, venue, status, public_summary FROM live_matches WHERE lower(status) NOT IN ('completed', 'complete', 'finished') ORDER BY match_date DESC, start_time DESC LIMIT 1"
+  ).first();
+  const accessUntil = row ? Number(row.access_until || 0) : 0;
+  const response = {
+    member: { id: String(user.id), username: user.username || null, name: [user.first_name, user.last_name].filter(Boolean).join(" ") },
+    membership: {
+      active,
+      status: active ? "active" : "inactive",
+      plan: active ? row.access_type : null,
+      trial_used: Boolean(row && Number(row.trial_used)),
+      access_until: accessUntil > 0 ? accessUntil : null,
+      trial_available: !row || (!Number(row.trial_used) && accessUntil <= now)
+    },
+    match: match ? {
+      match_id: match.match_id, team_1: match.team_1, team_2: match.team_2,
+      match_date: match.match_date, start_time: match.start_time,
+      venue: match.venue, status: match.status, public_summary: match.public_summary
+    } : null
+  };
+  if (active && match) {
+    const premium = await env.MAHAKAAL_DB.prepare(
+      "SELECT betfair_volume FROM live_matches WHERE match_id = ?"
+    ).bind(match.match_id).first();
+    response.premium = { betfair_volume: premium ? premium.betfair_volume : null };
+  }
+  return response;
+}
+
+async function startTrialForWebApp(env, user) {
   const now = Math.floor(Date.now() / 1000);
   const until = now + TRIAL_SECONDS;
   const name = user.username || [user.first_name, user.last_name].filter(Boolean).join(" ") || "";
@@ -51,11 +127,47 @@ async function startTrial(env, user, chatId) {
     "INSERT INTO subscribers (user_id, username, trial_used, access_until, access_type) VALUES (?, ?, 1, ?, 'trial') ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, trial_used = 1, access_until = excluded.access_until, access_type = 'trial' WHERE COALESCE(subscribers.trial_used, 0) = 0 AND COALESCE(subscribers.access_until, 0) <= ?"
   ).bind(String(user.id), name, until, now).run();
   if (!result.meta || result.meta.changes !== 1) {
-    await sendMessage(env, chatId, "Your free trial is unavailable because it was already used or you already have active access. Contact the administrator for help.");
-    return;
+    return { ok: false, message: "Your one-time trial has already been used or you already have active access." };
   }
   const link = await issueInvite(env, user.id);
-  await sendMessage(env, chatId, `Your 3-day free trial is active. Join the private channel using this one-time link (valid for 15 minutes):\n${link}`);
+  return { ok: true, message: "Your 3-day trial is active.", invite_link: link };
+}
+
+async function handleDashboard(request, env, url) {
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  if (request.headers.get("Origin") && request.headers.get("Origin") !== url.origin) return json({ error: "Origin not allowed" }, 403);
+  let body;
+  try { body = await request.json(); } catch { return json({ error: "Invalid request body" }, 400); }
+  try {
+    const user = await verifyTelegramInitData(body.initData, env);
+    return json(await dashboardData(env, user));
+  } catch (error) {
+    const status = /missing|expired|signature|identity|session/i.test(error.message) ? 401 : 503;
+    return json({ error: status === 401 ? error.message : "Dashboard is temporarily unavailable." }, status);
+  }
+}
+async function handleWebTrial(request, env, url) {
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  if (request.headers.get("Origin") && request.headers.get("Origin") !== url.origin) return json({ error: "Origin not allowed" }, 403);
+  let body;
+  try { body = await request.json(); } catch { return json({ error: "Invalid request body" }, 400); }
+  try {
+    const user = await verifyTelegramInitData(body.initData, env);
+    const result = await startTrialForWebApp(env, user);
+    return json(result, result.ok ? 200 : 409);
+  } catch (error) {
+    const status = /missing|expired|signature|identity|session/i.test(error.message) ? 401 : 503;
+    return json({ error: status === 401 ? error.message : "Trial activation is temporarily unavailable." }, status);
+  }
+}
+
+async function startTrial(env, user, chatId) {
+  const result = await startTrialForWebApp(env, user);
+  if (!result.ok) {
+    await sendMessage(env, chatId, result.message);
+    return;
+  }
+  await sendMessage(env, chatId, `Your 3-day free trial is active. Join the private channel using this one-time link (valid for 15 minutes):\n${result.invite_link}`);
 }
 async function approve(env, chatId, targetId) {
   const now = Math.floor(Date.now() / 1000);
@@ -74,7 +186,8 @@ async function approve(env, chatId, targetId) {
   await sendMessage(env, chatId, `Approved user ${targetId} for 24 hours. Invite link:\n${link}`);
 }
 async function handleUpdate(request, env) {
-  const expected = required(env, "TELEGRAM_WEBHOOK_SECRET");
+  const expected = env.TELEGRAM_WEBHOOK_SECRET;
+  if (!expected) return new Response("Webhook secret is not configured", { status: 503 });
   const supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
   if (supplied !== expected) return new Response("Unauthorized", { status: 401 });
   const update = await request.json();
@@ -91,7 +204,7 @@ async function handleUpdate(request, env) {
     } else if (text === "/status") {
       const row = await subscriber(env, user.id);
       const now = Math.floor(Date.now() / 1000);
-      if (row && Number(row.access_until || 0) > now) {
+      if (row && Number(row.access_until || 0) > now && ["trial", "paid"].includes(row.access_type)) {
         await sendMessage(env, chatId, `Access active until ${new Date(Number(row.access_until) * 1000).toISOString()} (${row.access_type}).`);
       } else {
         await sendMessage(env, chatId, "No active access. Use /trial if you have not used your one-time trial.");
@@ -138,7 +251,10 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") return json({ ok: true, service: "mahakaal-premium-bot" });
+    if (url.pathname === "/api/dashboard") return handleDashboard(request, env, url);
+    if (url.pathname === "/api/trial") return handleWebTrial(request, env, url);
     if (request.method === "POST" && url.pathname === "/telegram/webhook") return handleUpdate(request, env);
+    if (env.ASSETS) return env.ASSETS.fetch(request);
     return new Response("Not found", { status: 404 });
   },
   async scheduled(_event, env, ctx) {
