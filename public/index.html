@@ -21,19 +21,61 @@
 <section class="hero"><div class="eyebrow">The private match intelligence desk</div><h1>Clarity before<br>the first ball.</h1><p>Your member dashboard for match information, subscription status and premium research access.</p></section>
 <section class="grid">
 <article class="card match"><div class="cardhead"><h2>Match centre</h2><span class="tag">Public access</span></div><div class="fixture"><div class="team">Team One</div><div class="versus">VS</div><div class="team">Team Two</div></div><div class="foot"><span>Venue details will appear here</span><span>Fixture data pending</span></div></article>
-<article class="card"><div class="cardhead"><h2>Your membership</h2><span class="tag">Account</span></div><div class="statline"><span>Member</span><strong id="member">Connect Telegram</strong></div><div class="statline"><span>Access status</span><strong class="gold" id="status">Not connected</strong></div><div class="statline"><span>Plan</span><strong id="plan">—</strong></div><div class="statline"><span>Access valid until</span><strong id="expiry">—</strong></div><button class="action" id="connect">CONNECT TELEGRAM</button><div class="note" id="hint">Open this page from the official MAHAKAAL bot.</div></article>
+<article class="card"><div class="cardhead"><h2>Your membership</h2><span class="tag">Account</span></div><div class="statline"><span>Member</span><strong id="member">Connect Telegram</strong></div><div class="statline"><span>Access status</span><strong class="gold" id="status">Not connected</strong></div><div class="statline"><span>Plan</span><strong id="plan">—</strong></div><div class="statline"><span>Access valid until</span><strong id="expiry">—</strong></div><button class="action" id="connect">CHECKING TELEGRAM…</button><div class="note" id="hint">Open this page from the official MAHAKAAL bot.</div></article>
 </section>
-<section class="locked"><div class="lockedtop"><span class="eyebrow">Premium intelligence</span><span class="lockicon">⌑</span></div><h3>Betfair volume & premium insights</h3><p>Protected research content is available only while your subscription is active. Match details and countdown remain public.</p><div class="preview">Market pressure · Volume movement · Premium match intelligence · Research notes</div><button class="action secondary" id="access">CHECK PREMIUM ACCESS</button></section>
+<section class="locked"><div class="lockedtop"><span class="eyebrow">Premium intelligence</span><span class="lockicon">⌑</span></div><h3>Betfair volume & premium insights</h3><p>Protected research content is available only while your subscription is active. Match details and countdown remain public.</p><div class="preview" id="premium-data">Market pressure · Volume movement · Premium match intelligence · Research notes</div><button class="action secondary" id="access">CHECK PREMIUM ACCESS</button></section>
 <section class="lower"><article class="card"><div class="cardhead"><h2>Trial & renewal</h2><span class="tag">Membership</span></div><div class="statline"><span>First trial</span><strong>3 days · one time</strong></div><div class="statline"><span>Paid access</span><strong>24 hours per payment</strong></div><div class="statline"><span>Renewal</span><strong>Daily</strong></div><p class="empty">Trial eligibility and payment approval are confirmed securely by the MAHAKAAL bot.</p></article><article class="card"><div class="cardhead"><h2>Need assistance?</h2><span class="tag">Support</span></div><p class="empty">For payment verification, access issues or account help, contact the official MAHAKAAL administrator through the bot.</p><button class="action secondary" id="help">OPEN TELEGRAM BOT</button></article></section>
 <footer class="footer"><span>MAHAKAAL · PRIVATE MEMBER SERVICE</span><span>ACCESS IS SUBJECT TO ACTIVE ENTITLEMENT</span></footer>
 </main>
 <script>
 (function(){
  const tg=window.Telegram&&window.Telegram.WebApp;
+ const button=document.getElementById('connect');
  const hint=document.getElementById('hint');
- if(tg){tg.ready();tg.expand();const u=tg.initDataUnsafe&&tg.initDataUnsafe.user;if(u){document.getElementById('member').textContent=u.username?'@'+u.username:[u.first_name,u.last_name].filter(Boolean).join(' ');document.getElementById('status').textContent='Verifying…';hint.textContent='Telegram identity detected. Secure server verification is required.';}}
- document.getElementById('connect').addEventListener('click',()=>{if(tg&&tg.initData){hint.textContent='Identity payload detected. Server-side verification is not connected yet.';}else{hint.textContent='Please open this page from the official MAHAKAAL Telegram bot.';}});
- document.getElementById('access').addEventListener('click',()=>{hint.textContent='Live membership verification will be enabled after the secure Worker endpoint is connected.';});
+ const fmt=(s)=>s?new Date(Number(s)*1000).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'—';
+ const setText=(id,value)=>{document.getElementById(id).textContent=value??'—';};
+ async function post(path){const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:tg.initData})});const data=await response.json();if(!response.ok)throw new Error(data.error||data.message||'Request failed');return data;}
+ function render(data){
+   setText('member',data.member.username?'@'+data.member.username:(data.member.name||'Telegram member'));
+   const m=data.membership;
+   setText('status',m.active?'ACTIVE':'INACTIVE');
+   document.getElementById('status').style.color=m.active?'#9dc8a7':'#d7b879';
+   setText('plan',m.active?(m.plan==='trial'?'3-day trial':'Premium · 24 hours'):(m.trial_used?'Trial used':'No active plan'));
+   setText('expiry',fmt(m.access_until));
+   if(data.match){
+     const a=document.querySelector('.team');const b=document.querySelectorAll('.team')[1];
+     a.textContent=data.match.team_1||'Team One';b.textContent=data.match.team_2||'Team Two';
+     document.querySelector('.match .foot span:first-child').textContent=data.match.venue||'Venue to be confirmed';
+     document.querySelector('.match .foot span:last-child').textContent=[data.match.match_date,data.match.start_time].filter(Boolean).join(' · ')||data.match.status||'Fixture';
+     if(data.match.public_summary)document.querySelector('.match').setAttribute('aria-label',data.match.public_summary);
+   } else {
+     document.querySelector('.match .foot span:last-child').textContent='No active fixture';
+   }
+   if(m.active){button.textContent='MEMBERSHIP ACTIVE';button.disabled=true;hint.textContent='Your membership is verified securely.';}
+   else if(m.trial_available){button.textContent='START YOUR 3-DAY TRIAL';button.disabled=false;hint.textContent='Your one-time trial is available. It starts only when you press the button.';}
+   else {button.textContent='OPEN MAHAKAAL BOT';button.disabled=false;hint.textContent='Your trial has already been used. Contact the administrator for paid access.';}
+   const premium=document.getElementById('premium-data');
+   if(m.active&&data.premium){premium.textContent='Betfair volume: '+(data.premium.betfair_volume??'Not yet published');premium.style.filter='none';premium.style.userSelect='text';}
+   else {premium.textContent='Premium market data is locked. Activate membership to view Betfair volume and premium insights.';premium.style.filter='none';}
+ }
+ async function refresh(){
+   if(!tg||!tg.initData){setText('status','Open in Telegram');button.textContent='OPEN TELEGRAM BOT';hint.textContent='This dashboard must be opened from the official MAHAKAAL Telegram bot.';return;}
+   tg.ready();tg.expand();
+   try{const data=await post('/api/dashboard');render(data);}
+   catch(e){setText('status','Verification unavailable');button.textContent='RETRY';hint.textContent=e.message;}
+ }
+ button.addEventListener('click',async()=>{
+   if(!tg||!tg.initData){hint.textContent='Open this page from the official MAHAKAAL Telegram bot.';return;}
+   button.disabled=true;
+   try{
+     const data=await post('/api/trial');
+     if(data.invite_link){hint.textContent='Trial activated. Opening your private channel invite…';if(tg.openTelegramLink)tg.openTelegramLink(data.invite_link);else window.location.href=data.invite_link;}
+     else hint.textContent=data.message||'Trial could not be activated.';
+     await refresh();
+   }catch(e){hint.textContent=e.message;button.disabled=false;}
+ });
+ document.getElementById('access').addEventListener('click',refresh);
  document.getElementById('help').addEventListener('click',()=>{if(tg&&tg.openTelegramLink)tg.openTelegramLink('https://t.me/');else hint.textContent='Open your official MAHAKAAL bot in Telegram for support.';});
+ refresh();
 })();
 </script></body></html>
