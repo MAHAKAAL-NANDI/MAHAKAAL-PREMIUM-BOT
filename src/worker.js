@@ -48,10 +48,10 @@ async function startTrial(env, user, chatId) {
   const until = now + TRIAL_SECONDS;
   const name = user.username || [user.first_name, user.last_name].filter(Boolean).join(" ") || "";
   const result = await env.MAHAKAAL_DB.prepare(
-    "INSERT INTO subscribers (user_id, username, trial_used, access_until, access_type) VALUES (?, ?, 1, ?, 'trial') ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, trial_used = 1, access_until = excluded.access_until, access_type = 'trial' WHERE COALESCE(subscribers.trial_used, 0) = 0"
-  ).bind(String(user.id), name, until).run();
+    "INSERT INTO subscribers (user_id, username, trial_used, access_until, access_type) VALUES (?, ?, 1, ?, 'trial') ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, trial_used = 1, access_until = excluded.access_until, access_type = 'trial' WHERE COALESCE(subscribers.trial_used, 0) = 0 AND COALESCE(subscribers.access_until, 0) <= ?"
+  ).bind(String(user.id), name, until, now).run();
   if (!result.meta || result.meta.changes !== 1) {
-    await sendMessage(env, chatId, "Your free trial has already been used. Contact the administrator for subscription help.");
+    await sendMessage(env, chatId, "Your free trial is unavailable because it was already used or you already have active access. Contact the administrator for help.");
     return;
   }
   const link = await issueInvite(env, user.id);
@@ -74,12 +74,9 @@ async function approve(env, chatId, targetId) {
   await sendMessage(env, chatId, `Approved user ${targetId} for 24 hours. Invite link:\n${link}`);
 }
 async function handleUpdate(request, env) {
-  if (env.TELEGRAM_WEBHOOK_SECRET) {
-    const supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
-    if (supplied !== env.TELEGRAM_WEBHOOK_SECRET) return new Response("Unauthorized", { status: 401 });
-  } else {
-    return new Response("Webhook secret is not configured", { status: 503 });
-  }
+  const expected = required(env, "TELEGRAM_WEBHOOK_SECRET");
+  const supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
+  if (supplied !== expected) return new Response("Unauthorized", { status: 401 });
   const update = await request.json();
   const message = update.message;
   if (!message || !message.from || !message.chat) return json({ ok: true });
@@ -123,12 +120,15 @@ async function handleUpdate(request, env) {
 async function expireSubscribers(env) {
   const now = Math.floor(Date.now() / 1000);
   const expired = await env.MAHAKAAL_DB.prepare(
-    "SELECT user_id FROM subscribers WHERE access_until IS NOT NULL AND access_until <= ?"
+    "SELECT user_id FROM subscribers WHERE access_until IS NOT NULL AND access_until <= ? AND access_type IN ('trial', 'paid')"
   ).bind(now).all();
   for (const row of expired.results || []) {
     try {
       await telegram(env, "banChatMember", { chat_id: required(env, "CHANNEL_ID"), user_id: Number(row.user_id), revoke_messages: false });
       await telegram(env, "unbanChatMember", { chat_id: required(env, "CHANNEL_ID"), user_id: Number(row.user_id), only_if_banned: true });
+      await env.MAHAKAAL_DB.prepare(
+        "UPDATE subscribers SET access_type = 'expired' WHERE user_id = ? AND access_until <= ? AND access_type IN ('trial', 'paid')"
+      ).bind(String(row.user_id), now).run();
     } catch (error) {
       console.error("Expiry removal failed for subscriber:", error.message);
     }
