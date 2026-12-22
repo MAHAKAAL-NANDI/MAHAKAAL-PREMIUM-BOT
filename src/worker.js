@@ -198,7 +198,17 @@ async function handleUpdate(request, env) {
   const user = message.from;
   try {
     if (text.startsWith("/start") || text.startsWith("/help")) {
-      await sendMessage(env, chatId, "Welcome to MAHAKAAL Premium. Match details and countdown are public. Use /trial once for your 3-day trial. Use /status to check access. Paid access is activated by an administrator after payment review.");
+      const welcome = "Welcome to MAHAKAAL Premium. Match details and countdown are public. Use /trial once for your 3-day trial. Use /status to check access. Paid access is activated by an administrator after payment review.";
+      if (env.WEBAPP_URL) {
+        const appUrl = new URL(env.WEBAPP_URL);
+        if (appUrl.protocol !== "https:") throw new Error("WEBAPP_URL must use HTTPS");
+        await telegram(env, "sendMessage", {
+          chat_id: chatId, text: welcome,
+          reply_markup: { inline_keyboard: [[{ text: "OPEN MEMBER DASHBOARD", web_app: { url: appUrl.toString() } }]] }
+        });
+      } else {
+        await sendMessage(env, chatId, welcome);
+      }
     } else if (text === "/trial") {
       await startTrial(env, user, chatId);
     } else if (text === "/status") {
