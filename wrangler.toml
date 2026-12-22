@@ -10,3 +10,9 @@ database_id = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
 
 [triggers]
 crons = ["*/5 * * * *"]
+
+# Serve the member dashboard from the same Worker origin as its API.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
