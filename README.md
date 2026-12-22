@@ -77,5 +77,7 @@ Configure values in Cloudflare Worker secrets, not in this repository:
 - `TELEGRAM_BOT_TOKEN`
 - `ADMIN_ID`
 - `CHANNEL_ID`
+- `TELEGRAM_WEBHOOK_SECRET`
+- `WEBAPP_URL` (HTTPS public dashboard URL; Worker variable, not a secret)
 - `MATCH_INGEST_SECRET` (only when the private match-ingestion endpoint is implemented)
 
