@@ -37,11 +37,29 @@ The `live_matches` table was created and its columns were checked. Existing `sub
 - When a match completes, delete its match record and all match-specific data. Do not archive it or retain copies in logs/backups. The public match page must become inaccessible.
 - Keep only subscription/account records required to operate the service.
 
+## Member dashboard implementation
+
+The repository now includes a premium static member dashboard at `public/index.html`, served by the Worker through the `ASSETS` binding. The Worker exposes:
+
+- `POST /api/dashboard`: validates Telegram Mini App `initData` server-side, then returns the authenticated member's subscription state and public match fields.
+- `POST /api/trial`: validates the same signed Telegram identity and atomically applies the existing one-time, three-day trial rule. It returns a short-lived, single-use private-channel invite.
+- Betfair volume is queried and returned only when the subscriber has unexpired `trial` or `paid` access.
+- `/start` shows an `OPEN MEMBER DASHBOARD` Telegram WebApp button only when the HTTPS `WEBAPP_URL` variable is configured.
+
+The dashboard must be opened inside Telegram to supply signed Mini App identity data. It does not trust `initDataUnsafe`.
+
 ## Implementation status
 
-This repository has just been created. The Worker has **not** been replaced or redeployed from this repository.
+The dashboard and API code are committed to GitHub, but they have **not** been deployed to the live Cloudflare Worker. The existing Worker was not changed remotely by these commits.
 
-Before deployment, the implementation must be checked against the real D1 schema and Telegram permissions. Payment verification, a WebApp interface, a live Betfair feed, match ingestion, and match-completion automation are not considered operational until each is implemented, configured, and verified.
+Before deployment, the operator must:
+1. Replace the placeholder D1 `database_id` in `wrangler.toml` with the actual ID of the existing `mahakaal-subscriptions` database (do not create a new database).
+2. Configure the non-secret Worker variable `WEBAPP_URL` to the final HTTPS Worker dashboard URL and register its domain with the Telegram bot using BotFather's Web App domain setup.
+3. Confirm the existing secrets `TELEGRAM_BOT_TOKEN`, `ADMIN_ID`, `CHANNEL_ID`, and `TELEGRAM_WEBHOOK_SECRET` are set in Cloudflare.
+4. Verify the Worker has permission to manage members and create invite links in the configured private channel.
+5. Run tests, deploy, and verify the real dashboard from Telegram before announcing it to subscribers.
+
+Payment verification, live Betfair feed ingestion, and match-completion automation are not made operational by this dashboard work.
 
 ## Safe development and deployment sequence
 
