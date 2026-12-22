@@ -120,14 +120,14 @@ async function handleUpdate(request, env) {
 async function expireSubscribers(env) {
   const now = Math.floor(Date.now() / 1000);
   const expired = await env.MAHAKAAL_DB.prepare(
-    "SELECT user_id FROM subscribers WHERE access_until IS NOT NULL AND access_until <= ? AND access_type IN ('trial', 'paid')"
+    "SELECT user_id FROM subscribers WHERE access_until IS NOT NULL AND access_until <= ? AND access_type IN ('trial', 'paid', 'revoked')"
   ).bind(now).all();
   for (const row of expired.results || []) {
     try {
       await telegram(env, "banChatMember", { chat_id: required(env, "CHANNEL_ID"), user_id: Number(row.user_id), revoke_messages: false });
       await telegram(env, "unbanChatMember", { chat_id: required(env, "CHANNEL_ID"), user_id: Number(row.user_id), only_if_banned: true });
       await env.MAHAKAAL_DB.prepare(
-        "UPDATE subscribers SET access_type = 'expired' WHERE user_id = ? AND access_until <= ? AND access_type IN ('trial', 'paid')"
+        "UPDATE subscribers SET access_type = 'expired' WHERE user_id = ? AND access_until <= ? AND access_type IN ('trial', 'paid', 'revoked')"
       ).bind(String(row.user_id), now).run();
     } catch (error) {
       console.error("Expiry removal failed for subscriber:", error.message);
