@@ -92,7 +92,7 @@
    try{
      const customerPhone=document.getElementById('customer-phone').value.trim();
      const customerEmail=document.getElementById('customer-email').value.trim();
-     if(!/^\\+?[0-9\\s()-]{10,20}$/.test(customerPhone)||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customerEmail)){throw new Error('Enter a valid mobile number and email address for the payment receipt.');}
+     if(!/^\+?[0-9\s()-]{10,20}$/.test(customerPhone)||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)){throw new Error('Enter a valid mobile number and email address for the payment receipt.');}
      const order=await post('/api/create-payment',{customerPhone,customerEmail});
      const cashfree=Cashfree({mode:order.mode});
      await cashfree.checkout({paymentSessionId:order.payment_session_id,redirectTarget:'_self'});
