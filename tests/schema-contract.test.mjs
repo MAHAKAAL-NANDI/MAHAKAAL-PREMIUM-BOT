@@ -112,3 +112,8 @@ test("subscription and admin commands are restricted to private bot chats", () =
   assert.ok(worker.includes('privateOnlyCommands.includes(command) && message.chat.type !== "private"'));
   assert.ok(worker.includes("use this command in a private chat with the bot"));
 });
+
+test("admin approval and revocation reject extra command arguments", () => {
+  assert.ok(worker.includes('if (parts.length !== 2 || !/^\\d+$/.test(targetId || "")) return sendMessage(env, chatId, "Usage: /approve TELEGRAM_USER_ID")'));
+  assert.ok(worker.includes('if (parts.length !== 2 || !/^\\d+$/.test(targetId || "")) return sendMessage(env, chatId, "Usage: /revoke TELEGRAM_USER_ID")'));
+});
