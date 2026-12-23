@@ -34,12 +34,7 @@ async function subscriber(env, userId) {
     "SELECT user_id, username, trial_used, access_until, access_type FROM subscribers WHERE user_id = ?"
   ).bind(String(userId)).first();
 }
-async function issueInvite(env, userId) {
-  const row = await subscriber(env, userId);
-  if (!row || Number(row.access_until || 0) <= Math.floor(Date.now() / 1000) ||
-      !["trial", "paid"].includes(String(row.access_type))) {
-    throw new Error("No active subscription");
-  }
+async function createInviteLink(env, userId) {
   const invite = await telegram(env, "createChatInviteLink", {
     chat_id: required(env, "CHANNEL_ID"),
     member_limit: 1,
@@ -47,6 +42,14 @@ async function issueInvite(env, userId) {
     name: `user-${String(userId).slice(0, 24)}`
   });
   return invite.invite_link;
+}
+async function issueInvite(env, userId) {
+  const row = await subscriber(env, userId);
+  if (!row || Number(row.access_until || 0) <= Math.floor(Date.now() / 1000) ||
+      !["trial", "paid"].includes(String(row.access_type))) {
+    throw new Error("No active subscription");
+  }
+  return createInviteLink(env, userId);
 }
 
 // Validate Telegram Mini App initData on the server. Never trust initDataUnsafe.
@@ -125,13 +128,19 @@ async function startTrialForWebApp(env, user) {
   const now = Math.floor(Date.now() / 1000);
   const until = now + TRIAL_SECONDS;
   const name = user.username || [user.first_name, user.last_name].filter(Boolean).join(" ") || "";
+  const existing = await subscriber(env, user.id);
+  if (existing && (Number(existing.trial_used) || Number(existing.access_until || 0) > now)) {
+    return { ok: false, message: "Your one-time trial has already been used or you already have active access." };
+  }
+  // Create the short-lived invite before consuming the one-time trial. If Telegram
+  // cannot create the link, the subscriber's trial remains available for retry.
+  const link = await createInviteLink(env, user.id);
   const result = await env.MAHAKAAL_DB.prepare(
     "INSERT INTO subscribers (user_id, username, trial_used, access_until, access_type) VALUES (?, ?, 1, ?, 'trial') ON CONFLICT(user_id) DO UPDATE SET username = excluded.username, trial_used = 1, access_until = excluded.access_until, access_type = 'trial' WHERE COALESCE(subscribers.trial_used, 0) = 0 AND COALESCE(subscribers.access_until, 0) <= ?"
   ).bind(String(user.id), name, until, now).run();
   if (!result.meta || result.meta.changes !== 1) {
     return { ok: false, message: "Your one-time trial has already been used or you already have active access." };
   }
-  const link = await issueInvite(env, user.id);
   return { ok: true, message: "Your 3-day trial is active.", invite_link: link };
 }
 
