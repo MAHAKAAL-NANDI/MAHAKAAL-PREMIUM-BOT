@@ -104,3 +104,15 @@ test("admin revocation immediately changes entitlement to revoked and expires it
     Date.now = originalNow;
   }
 });
+test("revoked and expired subscribers cannot obtain a fresh channel invite", async () => {
+  const cases = [
+    { user_id: "100", trial_used: 1, access_until: 1_900_000_000, access_type: "revoked" },
+    { user_id: "100", trial_used: 1, access_until: 1, access_type: "paid" }
+  ];
+  for (const row of cases) {
+    const db = mockDb([row]);
+    const calls = await sendCommand({ command: "/join", db });
+    assert.deepEqual(calls.map(call => call.method), ["sendMessage"]);
+    assert.match(calls[0].payload.text, /No active subscription/);
+  }
+});
