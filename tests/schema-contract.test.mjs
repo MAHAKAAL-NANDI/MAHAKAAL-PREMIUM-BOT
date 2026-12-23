@@ -106,3 +106,9 @@ test("expiry processes a bounded batch and aggregates failed removals into one a
   assert.ok(expiry.includes("Failed accounts will be retried on the next scheduled run."));
   assert.ok(expiry.includes("SET access_type = 'expired'"));
 });
+
+test("subscription and admin commands are restricted to private bot chats", () => {
+  assert.ok(worker.includes('const privateOnlyCommands = ["/trial", "/status", "/join", "/approve", "/revoke"]'));
+  assert.ok(worker.includes('privateOnlyCommands.includes(command) && message.chat.type !== "private"'));
+  assert.ok(worker.includes("use this command in a private chat with the bot"));
+});
