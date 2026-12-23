@@ -117,3 +117,17 @@ test("admin approval and revocation reject extra command arguments", () => {
   assert.ok(worker.includes('if (parts.length !== 2 || !/^\\d+$/.test(targetId || "")) return sendMessage(env, chatId, "Usage: /approve TELEGRAM_USER_ID")'));
   assert.ok(worker.includes('if (parts.length !== 2 || !/^\\d+$/.test(targetId || "")) return sendMessage(env, chatId, "Usage: /revoke TELEGRAM_USER_ID")'));
 });
+
+test("Cashfree checkout and webhook require server-side identity and signed event verification", () => {
+  assert.ok(worker.includes('url.pathname === "/api/create-payment"'));
+  assert.ok(worker.includes('url.pathname === "/api/cashfree/webhook"'));
+  assert.ok(worker.includes("verifyTelegramInitData(body.initData, env)"));
+  assert.ok(worker.includes('request.headers.get("x-webhook-signature")'));
+  assert.ok(worker.includes('request.headers.get("x-webhook-timestamp")'));
+  assert.ok(worker.includes('event.type !== "PAYMENT_SUCCESS_WEBHOOK"'));
+  assert.ok(worker.includes("payment.payment_status !== \"SUCCESS\""));
+  assert.ok(worker.includes("cashfree_orders"));
+  assert.ok(worker.includes("fulfilled_at IS NULL"));
+  assert.ok(page.includes("sdk.cashfree.com/js/v3/cashfree.js"));
+  assert.ok(page.includes("post('/api/create-payment')"));
+});
