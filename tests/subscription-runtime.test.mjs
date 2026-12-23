@@ -28,7 +28,9 @@ function mockDb(initialRows = []) {
         async run() {
           statements.push({ sql, values });
           if (sql.startsWith("INSERT INTO subscribers")) {
-            const [id, username, until] = values;
+            const [id, username, until] = sql.includes("VALUES (?, '', 1, ?, 'paid')")
+              ? [values[0], "", values[1]]
+              : values;
             rows.set(String(id), { user_id: String(id), username, trial_used: 1, access_until: until, access_type: "paid" });
           } else if (sql.startsWith("UPDATE subscribers SET access_until = ?, access_type = 'paid'")) {
             const [until, id] = values;
