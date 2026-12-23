@@ -61,6 +61,8 @@ Before deployment, the operator must:
 
 Payment verification, live Betfair feed ingestion, and match-completion automation are not made operational by this dashboard work.
 
+UPI payment verification is currently manual: an administrator uses `/approve TELEGRAM_USER_ID` after independently confirming payment. No gateway webhook or automatic payment audit is connected yet. Do not advertise automatic renewals until a payment provider is configured and its webhook signature is verified.
+
 ## Safe development and deployment sequence
 
 1. Audit the existing Worker and D1 schema.
@@ -79,5 +81,6 @@ Configure values in Cloudflare Worker secrets, not in this repository:
 - `CHANNEL_ID`
 - `TELEGRAM_WEBHOOK_SECRET`
 - `WEBAPP_URL` (HTTPS public dashboard URL; Worker variable, not a secret)
+- `SUPPORT_URL` (optional HTTPS Telegram support destination used by the dashboard)
 - `MATCH_INGEST_SECRET` (only when the private match-ingestion endpoint is implemented)
 
