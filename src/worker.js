@@ -263,9 +263,12 @@ async function handleUpdate(request, env) {
 }
 async function expireSubscribers(env) {
   const now = Math.floor(Date.now() / 1000);
+  // Process a bounded batch so a large expiry backlog cannot monopolize one
+  // scheduled invocation. Failed rows remain eligible for the next five-minute run.
   const expired = await env.MAHAKAAL_DB.prepare(
-    "SELECT user_id FROM subscribers WHERE access_until IS NOT NULL AND access_until <= ? AND access_type IN ('trial', 'paid', 'revoked')"
+    "SELECT user_id FROM subscribers WHERE access_until IS NOT NULL AND access_until <= ? AND access_type IN ('trial', 'paid', 'revoked') ORDER BY access_until ASC LIMIT 25"
   ).bind(now).all();
+  const failures = [];
   for (const row of expired.results || []) {
     try {
       await telegram(env, "banChatMember", { chat_id: required(env, "CHANNEL_ID"), user_id: Number(row.user_id), revoke_messages: false });
@@ -274,13 +277,18 @@ async function expireSubscribers(env) {
         "UPDATE subscribers SET access_type = 'expired' WHERE user_id = ? AND access_until <= ? AND access_type IN ('trial', 'paid', 'revoked')"
       ).bind(String(row.user_id), now).run();
     } catch (error) {
+      failures.push(String(row.user_id));
       console.error("Expiry removal failed for subscriber:", error.message);
-      try {
-        await sendMessage(env, required(env, "ADMIN_ID"),
-          `ALERT: automatic channel removal failed for subscriber ${String(row.user_id)}. Check channel bot permissions and retry.`);
-      } catch (notifyError) {
-        console.error("Expiry failure admin notification failed:", notifyError.message);
-      }
+    }
+  }
+  if (failures.length) {
+    const sample = failures.slice(0, 5).join(", ");
+    const suffix = failures.length > 5 ? ", ..." : "";
+    try {
+      await sendMessage(env, required(env, "ADMIN_ID"),
+        `ALERT: automatic channel removal failed for ${failures.length} expired subscriber(s) in this run. Affected user IDs (first 5): ${sample}${suffix}. Failed accounts will be retried on the next scheduled run. Check channel bot permissions and configuration.`);
+    } catch (notifyError) {
+      console.error("Expiry failure admin notification failed:", notifyError.message);
     }
   }
 }
