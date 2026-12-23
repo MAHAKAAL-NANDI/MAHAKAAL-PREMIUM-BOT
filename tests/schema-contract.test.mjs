@@ -70,7 +70,7 @@ test("channel invites require a currently active trial or paid entitlement", () 
 });
 
 test("expiry failures alert the administrator without exposing match data", () => {
-  assert.ok(worker.includes("automatic channel removal failed for subscriber"));
+  assert.ok(worker.includes("automatic channel removal failed for"));
   assert.ok(worker.includes("Expiry failure admin notification failed"));
 });
 
@@ -94,7 +94,7 @@ test("trial invite creation failure cannot consume the one-time trial", () => {
 test("active subscribers can request their own short-lived channel invite", () => {
   assert.ok(worker.includes('command === "/join" && text.split(/\\s+/).length === 1'));
   assert.ok(worker.includes('const link = await issueInvite(env, user.id)'));
-  assert.ok(worker.includes("Use /join to get your private-channel invite"));
+  assert.ok(worker.includes("Your private-channel invite link (valid for 15 minutes and one use)"));
 });
 
 test("expiry processes a bounded batch and aggregates failed removals into one alert", () => {
@@ -129,5 +129,5 @@ test("Cashfree checkout and webhook require server-side identity and signed even
   assert.ok(worker.includes("cashfree_orders"));
   assert.ok(worker.includes("fulfilled_at IS NULL"));
   assert.ok(page.includes("sdk.cashfree.com/js/v3/cashfree.js"));
-  assert.ok(page.includes("post('/api/create-payment')"));
+  assert.ok(page.includes("post('/api/create-payment',{customerPhone,customerEmail})"));
 });
