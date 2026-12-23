@@ -90,3 +90,9 @@ test("trial invite creation failure cannot consume the one-time trial", () => {
   assert.ok(trial.indexOf("const link = await createInviteLink") < trial.indexOf("INSERT INTO subscribers"));
   assert.ok(worker.includes("async function createInviteLink"));
 });
+
+test("active subscribers can request their own short-lived channel invite", () => {
+  assert.ok(worker.includes('command === "/join" && text.split(/\\s+/).length === 1'));
+  assert.ok(worker.includes('const link = await issueInvite(env, user.id)'));
+  assert.ok(worker.includes("Use /join to get your private-channel invite"));
+});
