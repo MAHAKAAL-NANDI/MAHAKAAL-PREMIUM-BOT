@@ -331,8 +331,10 @@ async function handleUpdate(request, env) {
   const text = String(message.text || "").trim();
   const chatId = message.chat.id;
   const user = message.from;
+  // Ignore ordinary chat text; only process slash commands.
+  if (!text.startsWith("/")) return json({ ok: true });
   try {
-    const command = text.split(/\s+/)[0].split("@")[0];
+    const command = text.split(/\s+/)[0].split("@")[0].toLowerCase();
     const privateOnlyCommands = ["/trial", "/status", "/join", "/approve", "/revoke"];
     if (privateOnlyCommands.includes(command) && message.chat.type !== "private") {
       await sendMessage(env, chatId, "For privacy and account security, use this command in a private chat with the bot.");
