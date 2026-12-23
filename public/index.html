@@ -32,10 +32,12 @@
  const tg=window.Telegram&&window.Telegram.WebApp;
  const button=document.getElementById('connect');
  const hint=document.getElementById('hint');
+ let supportLink=null;
  const fmt=(s)=>s?new Date(Number(s)*1000).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'—';
  const setText=(id,value)=>{document.getElementById(id).textContent=value??'—';};
  async function post(path){const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:tg.initData})});const data=await response.json();if(!response.ok)throw new Error(data.error||data.message||'Request failed');return data;}
  function render(data){
+   supportLink=data.support_url||null;
    setText('member',data.member.username?'@'+data.member.username:(data.member.name||'Telegram member'));
    const m=data.membership;
    setText('status',m.active?'ACTIVE':'INACTIVE');
@@ -75,7 +77,7 @@
    }catch(e){hint.textContent=e.message;button.disabled=false;}
  });
  document.getElementById('access').addEventListener('click',refresh);
- document.getElementById('help').addEventListener('click',()=>{if(tg&&tg.openTelegramLink)tg.openTelegramLink('https://t.me/');else hint.textContent='Open your official MAHAKAAL bot in Telegram for support.';});
+ document.getElementById('help').addEventListener('click',()=>{if(supportLink&&tg&&tg.openTelegramLink)tg.openTelegramLink(supportLink);else hint.textContent='Support link is not configured yet. Contact the administrator through the official bot.';});
  refresh();
 })();
 </script></body></html>
