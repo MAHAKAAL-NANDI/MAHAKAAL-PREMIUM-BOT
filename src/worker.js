@@ -394,15 +394,22 @@ async function handleUpdate(request, env) {
 }
 async function ensureTelegramWebhook(env) {
   const webhookUrl = "https://mahakaal-premium-bot.das-personal2027.workers.dev/telegram/webhook";
-  const info = await telegram(env, "getWebhookInfo");
-  if (info.url === webhookUrl) return;
+  // Re-apply the URL and secret on every scheduled run. getWebhookInfo does not
+  // reveal whether Telegram has the expected secret_token configured.
   await telegram(env, "setWebhook", {
     url: webhookUrl,
     secret_token: required(env, "TELEGRAM_WEBHOOK_SECRET"),
     allowed_updates: ["message"],
     drop_pending_updates: false
   });
-  console.log("Telegram webhook registered or corrected.");
+  const info = await telegram(env, "getWebhookInfo");
+  if (info.url !== webhookUrl) {
+    throw new Error("Telegram webhook URL verification failed");
+  }
+  console.log("Telegram webhook verified:", info.url, "pending updates:", info.pending_update_count || 0);
+  if (info.last_error_message) {
+    console.error("Telegram webhook reports delivery issue:", info.last_error_message);
+  }
 }
 
 async function expireSubscribers(env) {
