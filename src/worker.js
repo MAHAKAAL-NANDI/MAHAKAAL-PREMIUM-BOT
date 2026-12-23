@@ -210,7 +210,7 @@ async function handleUpdate(request, env) {
   try {
     const command = text.split(/\s+/)[0].split("@")[0];
     if (command === "/start" || command === "/help") {
-      const welcome = "Welcome to MAHAKAAL Premium. Match details and countdown are public. Use /trial once for your 3-day trial. Use /status to check access. Paid access is activated by an administrator after payment review.";
+      const welcome = "Welcome to MAHAKAAL Premium. Match details and countdown are public. Use /trial once for your 3-day trial. Use /status to check access and /join to get your private-channel invite when access is active. Paid access is activated by an administrator after payment review.";
       if (env.WEBAPP_URL) {
         const appUrl = new URL(env.WEBAPP_URL);
         if (appUrl.protocol !== "https:") throw new Error("WEBAPP_URL must use HTTPS");
@@ -230,6 +230,15 @@ async function handleUpdate(request, env) {
         await sendMessage(env, chatId, `Access active until ${new Date(Number(row.access_until) * 1000).toISOString()} (${row.access_type}).`);
       } else {
         await sendMessage(env, chatId, "No active access. Use /trial if you have not used your one-time trial.");
+      }
+    } else if (command === "/join" && text.split(/\s+/).length === 1) {
+      const row = await subscriber(env, user.id);
+      const now = Math.floor(Date.now() / 1000);
+      if (!row || Number(row.access_until || 0) <= now || !["trial", "paid"].includes(String(row.access_type))) {
+        await sendMessage(env, chatId, "No active subscription. Use /status to check your access or contact the administrator after payment.");
+      } else {
+        const link = await issueInvite(env, user.id);
+        await sendMessage(env, chatId, `Your private-channel invite link (valid for 15 minutes and one use):\n${link}`);
       }
     } else if (command === "/approve") {
       if (!(await isAdmin(env, user.id))) return sendMessage(env, chatId, "Not authorized.");
