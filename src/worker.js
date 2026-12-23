@@ -36,7 +36,8 @@ async function subscriber(env, userId) {
 }
 async function issueInvite(env, userId) {
   const row = await subscriber(env, userId);
-  if (!row || Number(row.access_until || 0) <= Math.floor(Date.now() / 1000)) {
+  if (!row || Number(row.access_until || 0) <= Math.floor(Date.now() / 1000) ||
+      !["trial", "paid"].includes(String(row.access_type))) {
     throw new Error("No active subscription");
   }
   const invite = await telegram(env, "createChatInviteLink", {
@@ -102,13 +103,14 @@ async function dashboardData(env, user) {
       plan: active ? row.access_type : null,
       trial_used: Boolean(row && Number(row.trial_used)),
       access_until: accessUntil > 0 ? accessUntil : null,
-      trial_available: !row || (!Number(row.trial_used) && accessUntil <= now)
+      trial_available: !row || (!Number(row.trial_used) && accessUntil <= now && !["trial", "paid"].includes(String(row.access_type)))
     },
     match: match ? {
       match_id: match.match_id, team_1: match.team_1, team_2: match.team_2,
       match_date: match.match_date, start_time: match.start_time,
       venue: match.venue, status: match.status, public_summary: match.public_summary
-    } : null
+    } : null,
+    support_url: env.SUPPORT_URL || null
   };
   if (active && match) {
     const premium = await env.MAHAKAAL_DB.prepare(
@@ -197,7 +199,8 @@ async function handleUpdate(request, env) {
   const chatId = message.chat.id;
   const user = message.from;
   try {
-    if (text.startsWith("/start") || text.startsWith("/help")) {
+    const command = text.split(/\s+/)[0].split("@")[0];
+    if (command === "/start" || command === "/help") {
       const welcome = "Welcome to MAHAKAAL Premium. Match details and countdown are public. Use /trial once for your 3-day trial. Use /status to check access. Paid access is activated by an administrator after payment review.";
       if (env.WEBAPP_URL) {
         const appUrl = new URL(env.WEBAPP_URL);
@@ -209,9 +212,9 @@ async function handleUpdate(request, env) {
       } else {
         await sendMessage(env, chatId, welcome);
       }
-    } else if (text === "/trial") {
+    } else if (command === "/trial" && text.split(/\s+/).length === 1) {
       await startTrial(env, user, chatId);
-    } else if (text === "/status") {
+    } else if (command === "/status" && text.split(/\s+/).length === 1) {
       const row = await subscriber(env, user.id);
       const now = Math.floor(Date.now() / 1000);
       if (row && Number(row.access_until || 0) > now && ["trial", "paid"].includes(row.access_type)) {
@@ -219,12 +222,12 @@ async function handleUpdate(request, env) {
       } else {
         await sendMessage(env, chatId, "No active access. Use /trial if you have not used your one-time trial.");
       }
-    } else if (text.startsWith("/approve ")) {
+    } else if (command === "/approve") {
       if (!(await isAdmin(env, user.id))) return sendMessage(env, chatId, "Not authorized.");
       const targetId = text.split(/\s+/)[1];
       if (!/^\d+$/.test(targetId || "")) return sendMessage(env, chatId, "Usage: /approve TELEGRAM_USER_ID");
       await approve(env, chatId, targetId);
-    } else if (text.startsWith("/revoke ")) {
+    } else if (command === "/revoke") {
       if (!(await isAdmin(env, user.id))) return sendMessage(env, chatId, "Not authorized.");
       const targetId = text.split(/\s+/)[1];
       if (!/^\d+$/.test(targetId || "")) return sendMessage(env, chatId, "Usage: /revoke TELEGRAM_USER_ID");
@@ -254,6 +257,12 @@ async function expireSubscribers(env) {
       ).bind(String(row.user_id), now).run();
     } catch (error) {
       console.error("Expiry removal failed for subscriber:", error.message);
+      try {
+        await sendMessage(env, required(env, "ADMIN_ID"),
+          `ALERT: automatic channel removal failed for subscriber ${String(row.user_id)}. Check channel bot permissions and retry.`);
+      } catch (notifyError) {
+        console.error("Expiry failure admin notification failed:", notifyError.message);
+      }
     }
   }
 }
