@@ -113,7 +113,8 @@ async function dashboardData(env, user) {
       match_date: match.match_date, start_time: match.start_time,
       venue: match.venue, status: match.status, public_summary: match.public_summary
     } : null,
-    support_url: env.SUPPORT_URL || null
+    support_url: env.SUPPORT_URL || null,
+    payment: { amount: Number(env.CASHFREE_PLAN_AMOUNT) > 0 ? Number(env.CASHFREE_PLAN_AMOUNT) : null, currency: "INR" }
   };
   if (active && match) {
     const premium = await env.MAHAKAAL_DB.prepare(
