@@ -62,5 +62,26 @@ test("bot can show a WebApp launch button when WEBAPP_URL is configured", () => 
 test("deployment config retains the existing D1 binding and scheduled expiry", () => {
   assert.ok(config.includes('binding = "MAHAKAAL_DB"'));
   assert.ok(config.includes('crons = ["*/5 * * * *"]'));
-  assert.ok(config.includes("REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"));
+  assert.match(config, /database_id = "[0-9a-f-]{36}"/i);
+});
+
+test("channel invites require a currently active trial or paid entitlement", () => {
+  assert.ok(worker.includes('!["trial", "paid"].includes(String(row.access_type))'));
+});
+
+test("expiry failures alert the administrator without exposing match data", () => {
+  assert.ok(worker.includes("automatic channel removal failed for subscriber"));
+  assert.ok(worker.includes("Expiry failure admin notification failed"));
+});
+
+test("bot command parsing ignores bot username suffix and rejects command prefix spoofing", () => {
+  assert.ok(worker.includes('text.split(/\\s+/)[0].split("@")[0]'));
+  assert.ok(worker.includes('command === "/start" || command === "/help"'));
+});
+
+test("support button requires a configured destination", () => {
+  assert.ok(worker.includes("support_url: env.SUPPORT_URL || null"));
+  assert.ok(page.includes("supportLink&&tg&&tg.openTelegramLink"));
+  assert.ok(page.includes("Support link is not configured yet"));
+});
 });
