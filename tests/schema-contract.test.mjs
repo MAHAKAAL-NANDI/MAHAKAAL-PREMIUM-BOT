@@ -84,3 +84,9 @@ test("support button requires a configured destination", () => {
   assert.ok(page.includes("supportLink&&tg&&tg.openTelegramLink"));
   assert.ok(page.includes("Support link is not configured yet"));
 });
+
+test("trial invite creation failure cannot consume the one-time trial", () => {
+  const trial = worker.slice(worker.indexOf("async function startTrialForWebApp"), worker.indexOf("async function handleDashboard"));
+  assert.ok(trial.indexOf("const link = await createInviteLink") < trial.indexOf("INSERT INTO subscribers"));
+  assert.ok(worker.includes("async function createInviteLink"));
+});
