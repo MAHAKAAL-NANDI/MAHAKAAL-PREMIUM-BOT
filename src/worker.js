@@ -103,7 +103,7 @@ async function dashboardData(env, user) {
       plan: active ? row.access_type : null,
       trial_used: Boolean(row && Number(row.trial_used)),
       access_until: accessUntil > 0 ? accessUntil : null,
-      trial_available: !row || (!Number(row.trial_used) && accessUntil <= now && !["trial", "paid"].includes(String(row.access_type)))
+      trial_available: !row || (!Number(row.trial_used) && accessUntil <= now)
     },
     match: match ? {
       match_id: match.match_id, team_1: match.team_1, team_2: match.team_2,
