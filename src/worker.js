@@ -209,6 +209,11 @@ async function handleUpdate(request, env) {
   const user = message.from;
   try {
     const command = text.split(/\s+/)[0].split("@")[0];
+    const privateOnlyCommands = ["/trial", "/status", "/join", "/approve", "/revoke"];
+    if (privateOnlyCommands.includes(command) && message.chat.type !== "private") {
+      await sendMessage(env, chatId, "For privacy and account security, use this command in a private chat with the bot.");
+      return json({ ok: true });
+    }
     if (command === "/start" || command === "/help") {
       const welcome = "Welcome to MAHAKAAL Premium. Match details and countdown are public. Use /trial once for your 3-day trial. Use /status to check access and /join to get your private-channel invite when access is active. Paid access is activated by an administrator after payment review.";
       if (env.WEBAPP_URL) {
