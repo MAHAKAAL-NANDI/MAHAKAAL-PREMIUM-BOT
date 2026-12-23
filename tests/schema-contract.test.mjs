@@ -134,8 +134,8 @@ test("Cashfree checkout and webhook require server-side identity and signed even
 
 
 test("Cashfree customer phone and email validation accepts standard input patterns", () => {
-  assert.ok(worker.includes("/^\\\\d{10,15}$/"));
-  assert.ok(worker.includes("/^[^\\\\s@]+@[^\\\\s@]+\\\\.[^\\\\s@]+$/"));
-  assert.ok(page.includes("/^\\\\+?[0-9\\\\s()-]{10,20}$/"));
-  assert.ok(page.includes("/^[^\\\\s@]+@[^\\\\s@]+\\\\.[^\\\\s@]+$/"));
+  assert.ok(worker.includes("/^\\d{10,15}$/"));
+  assert.ok(worker.includes("/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/"));
+  assert.ok(page.includes("/^\\+?[0-9\\s()-]{10,20}$/"));
+  assert.ok(page.includes("/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/"));
 });
