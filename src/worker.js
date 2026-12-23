@@ -253,7 +253,7 @@ async function handleCashfreeWebhook(request, env) {
       "UPDATE cashfree_orders SET status = 'SUCCESS', cf_payment_id = ?, paid_at = COALESCE(paid_at, ?) WHERE order_id = ? AND status IN ('PENDING', 'FAILED', 'SUCCESS')"
     ).bind(String(payment.cf_payment_id || ""), now, orderId),
     env.MAHAKAAL_DB.prepare(
-      "INSERT INTO subscribers (user_id, username, trial_used, access_until, access_type) SELECT user_id, '', 0, ?, 'paid' FROM cashfree_orders WHERE order_id = ? AND status = 'SUCCESS' AND fulfilled_at IS NULL AND 1=1 ON CONFLICT(user_id) DO UPDATE SET access_until = MAX(COALESCE(subscribers.access_until, 0), ?) + ?, access_type = 'paid'"
+      "INSERT INTO subscribers (user_id, username, trial_used, access_until, access_type) SELECT user_id, '', 1, ?, 'paid' FROM cashfree_orders WHERE order_id = ? AND status = 'SUCCESS' AND fulfilled_at IS NULL AND 1=1 ON CONFLICT(user_id) DO UPDATE SET trial_used = 1, access_until = MAX(COALESCE(subscribers.access_until, 0), ?) + ?, access_type = 'paid'"
     ).bind(now + PAID_SECONDS, orderId, now, PAID_SECONDS),
     env.MAHAKAAL_DB.prepare(
       "UPDATE cashfree_orders SET fulfilled_at = ? WHERE order_id = ? AND status = 'SUCCESS' AND fulfilled_at IS NULL"
@@ -304,12 +304,12 @@ async function approve(env, chatId, targetId) {
   const existing = await subscriber(env, targetId);
   if (!existing) {
     await env.MAHAKAAL_DB.prepare(
-      "INSERT INTO subscribers (user_id, username, trial_used, access_until, access_type) VALUES (?, '', 0, ?, 'paid')"
+      "INSERT INTO subscribers (user_id, username, trial_used, access_until, access_type) VALUES (?, '', 1, ?, 'paid')"
     ).bind(String(targetId), until).run();
   } else {
     await env.MAHAKAAL_DB.prepare(
-      "UPDATE subscribers SET access_until = ?, access_type = 'paid' WHERE user_id = ?"
-    ).bind(until, String(targetId)).run();
+      "UPDATE subscribers SET trial_used = 1, access_until = MAX(COALESCE(access_until, 0), ?) + ?, access_type = 'paid' WHERE user_id = ?"
+    ).bind(now, PAID_SECONDS, String(targetId)).run();
   }
   const link = await issueInvite(env, targetId);
   await sendMessage(env, chatId, `Approved user ${targetId} for 24 hours. Invite link:\n${link}`);
