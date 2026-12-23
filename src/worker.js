@@ -170,8 +170,8 @@ async function handleCreatePayment(request, env, url) {
     }
     const customerPhone = String(body.customerPhone || "").replace(/[^0-9]/g, "");
     const customerEmail = String(body.customerEmail || "").trim().toLowerCase();
-    if (!/^\\d{10,15}$/.test(customerPhone) || customerEmail.length > 254 ||
-        !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customerEmail)) {
+    if (!/^\d{10,15}$/.test(customerPhone) || customerEmail.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customerEmail)) {
       return json({ error: "Enter a valid mobile number and email address for the payment receipt." }, 400);
     }
     const orderId = "mk_" + crypto.randomUUID().replace(/-/g, "");
