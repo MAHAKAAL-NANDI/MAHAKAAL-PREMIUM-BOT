@@ -247,13 +247,15 @@ async function handleUpdate(request, env) {
       }
     } else if (command === "/approve") {
       if (!(await isAdmin(env, user.id))) return sendMessage(env, chatId, "Not authorized.");
-      const targetId = text.split(/\s+/)[1];
-      if (!/^\d+$/.test(targetId || "")) return sendMessage(env, chatId, "Usage: /approve TELEGRAM_USER_ID");
+      const parts = text.split(/\s+/);
+      const targetId = parts[1];
+      if (parts.length !== 2 || !/^\d+$/.test(targetId || "")) return sendMessage(env, chatId, "Usage: /approve TELEGRAM_USER_ID");
       await approve(env, chatId, targetId);
     } else if (command === "/revoke") {
       if (!(await isAdmin(env, user.id))) return sendMessage(env, chatId, "Not authorized.");
-      const targetId = text.split(/\s+/)[1];
-      if (!/^\d+$/.test(targetId || "")) return sendMessage(env, chatId, "Usage: /revoke TELEGRAM_USER_ID");
+      const parts = text.split(/\s+/);
+      const targetId = parts[1];
+      if (parts.length !== 2 || !/^\d+$/.test(targetId || "")) return sendMessage(env, chatId, "Usage: /revoke TELEGRAM_USER_ID");
       await env.MAHAKAAL_DB.prepare("UPDATE subscribers SET access_until = ?, access_type = 'revoked' WHERE user_id = ?")
         .bind(Math.floor(Date.now() / 1000), targetId).run();
       await sendMessage(env, chatId, `Access revoked for ${targetId}.`);
