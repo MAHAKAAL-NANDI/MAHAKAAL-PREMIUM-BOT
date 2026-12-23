@@ -62,5 +62,80 @@ test("bot can show a WebApp launch button when WEBAPP_URL is configured", () => 
 test("deployment config retains the existing D1 binding and scheduled expiry", () => {
   assert.ok(config.includes('binding = "MAHAKAAL_DB"'));
   assert.ok(config.includes('crons = ["*/5 * * * *"]'));
-  assert.ok(config.includes("REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"));
+  assert.match(config, /database_id = "[0-9a-f-]{36}"/i);
+});
+
+test("channel invites require a currently active trial or paid entitlement", () => {
+  assert.ok(worker.includes('!["trial", "paid"].includes(String(row.access_type))'));
+});
+
+test("expiry failures alert the administrator without exposing match data", () => {
+  assert.ok(worker.includes("automatic channel removal failed for"));
+  assert.ok(worker.includes("Expiry failure admin notification failed"));
+});
+
+test("bot command parsing ignores bot username suffix and rejects command prefix spoofing", () => {
+  assert.ok(worker.includes('text.split(/\\s+/)[0].split("@")[0]'));
+  assert.ok(worker.includes('command === "/start" || command === "/help"'));
+});
+
+test("support button requires a configured destination", () => {
+  assert.ok(worker.includes("support_url: env.SUPPORT_URL || null"));
+  assert.ok(page.includes("supportLink&&tg&&tg.openTelegramLink"));
+  assert.ok(page.includes("Support link is not configured yet"));
+});
+
+test("trial invite creation failure cannot consume the one-time trial", () => {
+  const trial = worker.slice(worker.indexOf("async function startTrialForWebApp"), worker.indexOf("async function handleDashboard"));
+  assert.ok(trial.indexOf("const link = await createInviteLink") < trial.indexOf("INSERT INTO subscribers"));
+  assert.ok(worker.includes("async function createInviteLink"));
+});
+
+test("active subscribers can request their own short-lived channel invite", () => {
+  assert.ok(worker.includes('command === "/join" && text.split(/\\s+/).length === 1'));
+  assert.ok(worker.includes('const link = await issueInvite(env, user.id)'));
+  assert.ok(worker.includes("Your private-channel invite link (valid for 15 minutes and one use)"));
+});
+
+test("expiry processes a bounded batch and aggregates failed removals into one alert", () => {
+  const expiry = worker.slice(worker.indexOf("async function expireSubscribers"), worker.indexOf("export default"));
+  assert.match(expiry, /ORDER BY access_until ASC LIMIT 25/);
+  assert.ok(expiry.includes("const failures = []"));
+  assert.ok(expiry.includes("failures.push(String(row.user_id))"));
+  assert.equal((expiry.match(/await sendMessage\(env, required\(env, "ADMIN_ID"\)/g) || []).length, 1);
+  assert.ok(expiry.includes("Failed accounts will be retried on the next scheduled run."));
+  assert.ok(expiry.includes("SET access_type = 'expired'"));
+});
+
+test("subscription and admin commands are restricted to private bot chats", () => {
+  assert.ok(worker.includes('const privateOnlyCommands = ["/trial", "/status", "/join", "/approve", "/revoke"]'));
+  assert.ok(worker.includes('privateOnlyCommands.includes(command) && message.chat.type !== "private"'));
+  assert.ok(worker.includes("use this command in a private chat with the bot"));
+});
+
+test("admin approval and revocation reject extra command arguments", () => {
+  assert.ok(worker.includes('if (parts.length !== 2 || !/^\\d+$/.test(targetId || "")) return sendMessage(env, chatId, "Usage: /approve TELEGRAM_USER_ID")'));
+  assert.ok(worker.includes('if (parts.length !== 2 || !/^\\d+$/.test(targetId || "")) return sendMessage(env, chatId, "Usage: /revoke TELEGRAM_USER_ID")'));
+});
+
+test("Cashfree checkout and webhook require server-side identity and signed event verification", () => {
+  assert.ok(worker.includes('url.pathname === "/api/create-payment"'));
+  assert.ok(worker.includes('url.pathname === "/api/cashfree/webhook"'));
+  assert.ok(worker.includes("verifyTelegramInitData(body.initData, env)"));
+  assert.ok(worker.includes('request.headers.get("x-webhook-signature")'));
+  assert.ok(worker.includes('request.headers.get("x-webhook-timestamp")'));
+  assert.ok(worker.includes('event.type !== "PAYMENT_SUCCESS_WEBHOOK"'));
+  assert.ok(worker.includes("payment.payment_status !== \"SUCCESS\""));
+  assert.ok(worker.includes("cashfree_orders"));
+  assert.ok(worker.includes("fulfilled_at IS NULL"));
+  assert.ok(page.includes("sdk.cashfree.com/js/v3/cashfree.js"));
+  assert.ok(page.includes("post('/api/create-payment',{customerPhone,customerEmail})"));
+});
+
+
+test("Cashfree customer phone and email validation accepts standard input patterns", () => {
+  assert.ok(worker.includes("/^\\d{10,15}$/"));
+  assert.ok(worker.includes("/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/"));
+  assert.ok(page.includes("/^\\+?[0-9\\s()-]{10,20}$/"));
+  assert.ok(page.includes("/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/"));
 });
