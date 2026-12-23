@@ -96,3 +96,13 @@ test("active subscribers can request their own short-lived channel invite", () =
   assert.ok(worker.includes('const link = await issueInvite(env, user.id)'));
   assert.ok(worker.includes("Use /join to get your private-channel invite"));
 });
+
+test("expiry processes a bounded batch and aggregates failed removals into one alert", () => {
+  const expiry = worker.slice(worker.indexOf("async function expireSubscribers"), worker.indexOf("export default"));
+  assert.match(expiry, /ORDER BY access_until ASC LIMIT 25/);
+  assert.ok(expiry.includes("const failures = []"));
+  assert.ok(expiry.includes("failures.push(String(row.user_id))"));
+  assert.equal((expiry.match(/await sendMessage\(env, required\(env, "ADMIN_ID"\)/g) || []).length, 1);
+  assert.ok(expiry.includes("Failed accounts will be retried on the next scheduled run."));
+  assert.ok(expiry.includes("SET access_type = 'expired'"));
+});
