@@ -67,7 +67,7 @@ Cashfree is the first automated payment provider. UPI is intentionally deferred.
 
 1. Apply `migrations/0001_cashfree_orders.sql` to the existing `mahakaal-subscriptions` D1 database. This is additive and does not alter or replace existing tables.
 2. Set Worker secrets `CASHFREE_CLIENT_ID` and `CASHFREE_CLIENT_SECRET` from the Cashfree merchant dashboard. The webhook signature uses the Cashfree PG secret.
-3. Set Worker variables `CASHFREE_PLAN_AMOUNT` (the 24-hour price in INR) and `CASHFREE_ENV=sandbox`. Do not enable production checkout until sandbox tests pass.
+3. The Worker configuration sets `CASHFREE_PLAN_AMOUNT=100` (₹100 INR for 24 hours) and `CASHFREE_ENV=sandbox` by default. Keep sandbox mode until end-to-end tests pass. Do not enable production checkout until sandbox tests pass.
 4. Deploy the Worker and configure a Cashfree payment webhook at `https://<worker-domain>/api/cashfree/webhook`, subscribing to the Payment Success event.
 5. Complete a real sandbox checkout and verify the signed webhook, D1 order row, 24-hour entitlement, duplicate webhook handling, and scheduled expiry.
 6. Only after these checks, change `CASHFREE_ENV=production`, install production credentials, and configure the production webhook.
