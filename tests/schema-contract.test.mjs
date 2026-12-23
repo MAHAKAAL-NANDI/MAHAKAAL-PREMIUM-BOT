@@ -84,4 +84,3 @@ test("support button requires a configured destination", () => {
   assert.ok(page.includes("supportLink&&tg&&tg.openTelegramLink"));
   assert.ok(page.includes("Support link is not configured yet"));
 });
-});
