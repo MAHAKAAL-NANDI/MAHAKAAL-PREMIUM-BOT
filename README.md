@@ -32,7 +32,7 @@ The `live_matches` table was created and its columns were checked. Existing `sub
 - Each customer receives one 3-day free trial, only once.
 - A trial must never be re-issued to an account that has already used it.
 - Paid access lasts 24 hours per approved payment.
-- Access expires automatically when the entitlement expires.
+- Access expires automatically when the entitlement expires. The scheduled job processes up to 25 expired accounts per five-minute run; failed removals remain eligible for retry and are reported in one aggregated admin alert.
 - Match details and countdown are public; Betfair volume is subscriber-only.
 - When a match completes, delete its match record and all match-specific data. Do not archive it or retain copies in logs/backups. The public match page must become inaccessible.
 - Keep only subscription/account records required to operate the service.
@@ -53,7 +53,7 @@ The dashboard must be opened inside Telegram to supply signed Mini App identity 
 The dashboard and API code are committed to GitHub, but they have **not** been deployed to the live Cloudflare Worker. The existing Worker was not changed remotely by these commits.
 
 Before deployment, the operator must:
-1. Replace the placeholder D1 `database_id` in `wrangler.toml` with the actual ID of the existing `mahakaal-subscriptions` database (do not create a new database).
+1. Verify that the D1 `database_id` in `wrangler.toml` still matches the existing `mahakaal-subscriptions` database before deployment (do not create a new database).
 2. Configure the non-secret Worker variable `WEBAPP_URL` to the final HTTPS Worker dashboard URL and register its domain with the Telegram bot using BotFather's Web App domain setup.
 3. Confirm the existing secrets `TELEGRAM_BOT_TOKEN`, `ADMIN_ID`, `CHANNEL_ID`, and `TELEGRAM_WEBHOOK_SECRET` are set in Cloudflare.
 4. Verify the Worker has permission to manage members and create invite links in the configured private channel.
