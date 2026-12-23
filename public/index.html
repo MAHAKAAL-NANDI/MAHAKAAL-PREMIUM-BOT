@@ -32,12 +32,18 @@
  const tg=window.Telegram&&window.Telegram.WebApp;
  const button=document.getElementById('connect');
  const hint=document.getElementById('hint');
- let supportLink=null;\n let paymentAmount=null;\n let cashfreeMode='sandbox';
+ let supportLink=null;
+ let paymentAmount=null;
  const fmt=(s)=>s?new Date(Number(s)*1000).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'—';
  const setText=(id,value)=>{document.getElementById(id).textContent=value??'—';};
  async function post(path){const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:tg.initData})});const data=await response.json();if(!response.ok)throw new Error(data.error||data.message||'Request failed');return data;}
  function render(data){
-   supportLink=data.support_url||null;\n   paymentAmount=data.payment&&data.payment.amount?Number(data.payment.amount):null;\n   const buy=document.getElementById('buy');\n   buy.hidden=!paymentAmount;\n   buy.textContent=paymentAmount?'BUY 24-HOUR ACCESS · ₹'+paymentAmount.toFixed(2):'PAYMENT NOT CONFIGURED';\n   document.getElementById('payment-note').textContent=paymentAmount?'Secure payment powered by Cashfree. Access starts after verified payment.':'Paid checkout will be available after the administrator configures the plan price.';
+   supportLink=data.support_url||null;
+   paymentAmount=data.payment&&data.payment.amount?Number(data.payment.amount):null;
+   const buy=document.getElementById('buy');
+   buy.hidden=!paymentAmount;
+   buy.textContent=paymentAmount?'BUY 24-HOUR ACCESS · ₹'+paymentAmount.toFixed(2):'PAYMENT NOT CONFIGURED';
+   document.getElementById('payment-note').textContent=paymentAmount?'Secure payment powered by Cashfree. Access starts after verified payment.':'Paid checkout will be available after the administrator configures the plan price.';
    setText('member',data.member.username?'@'+data.member.username:(data.member.name||'Telegram member'));
    const m=data.membership;
    setText('status',m.active?'ACTIVE':'INACTIVE');
