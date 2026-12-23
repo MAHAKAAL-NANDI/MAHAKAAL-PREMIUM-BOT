@@ -59,11 +59,11 @@ Before deployment, the operator must:
 4. Verify the Worker has permission to manage members and create invite links in the configured private channel.
 5. Run tests, deploy, and verify the real dashboard from Telegram before announcing it to subscribers.
 
-Payment verification, live Betfair feed ingestion, and match-completion automation are not made operational by this dashboard work.
+Cashfree hosted checkout and a signed payment webhook are implemented in the Worker source. They are not live until the additive D1 migration is applied, Cashfree credentials and the plan price are configured, the webhook endpoint is registered, the dashboard is deployed, and sandbox payment tests pass. Live Betfair feed ingestion and match-completion automation are separate work.
 
-UPI payment verification is currently manual: an administrator uses `/approve TELEGRAM_USER_ID` after independently confirming payment. No gateway webhook or automatic payment audit is connected yet. Do not advertise automatic renewals until a payment provider is configured and its webhook signature is verified.
+Cashfree is the first automated payment provider. UPI is intentionally deferred. The dashboard creates INR Cashfree orders server-side; it never accepts a browser-supplied price or payment result. Only a valid `PAYMENT_SUCCESS_WEBHOOK` signature and matching order/payment amounts can grant access. Fulfilment is idempotent through the `cashfree_orders.fulfilled_at` marker, and each successful payment adds 24 hours after any still-active entitlement. The existing `/approve TELEGRAM_USER_ID` admin command remains available as a manual fallback.
 
-## Safe development and deployment sequence
+## Cashfree setup (sandbox first)\n\n1. Apply `migrations/0001_cashfree_orders.sql` to the existing `mahakaal-subscriptions` D1 database. This is additive and does not alter or replace existing tables.\n2. Set Worker secrets `CASHFREE_CLIENT_ID` and `CASHFREE_CLIENT_SECRET` from the Cashfree merchant dashboard. The webhook signature uses the Cashfree PG secret.\n3. Set Worker variables `CASHFREE_PLAN_AMOUNT` (the 24-hour price in INR) and `CASHFREE_ENV=sandbox`. Do not enable production checkout until sandbox tests pass.\n4. Deploy the Worker and configure a Cashfree payment webhook at `https://<worker-domain>/api/cashfree/webhook`, subscribing to the Payment Success event.\n5. Complete a real sandbox checkout and verify the signed webhook, D1 order row, 24-hour entitlement, duplicate webhook handling, and scheduled expiry.\n6. Only after these checks, change `CASHFREE_ENV=production`, install production credentials, and configure the production webhook.\n\nCashfree API credentials and the plan amount must be set in Cloudflare, never committed to GitHub. UPI integration is deferred.\n\n## Safe development and deployment sequence
 
 1. Audit the existing Worker and D1 schema.
 2. Add reviewed source code and tests to this repository.
@@ -82,5 +82,5 @@ Configure values in Cloudflare Worker secrets, not in this repository:
 - `TELEGRAM_WEBHOOK_SECRET`
 - `WEBAPP_URL` (HTTPS public dashboard URL; Worker variable, not a secret)
 - `SUPPORT_URL` (optional HTTPS Telegram support destination used by the dashboard)
-- `MATCH_INGEST_SECRET` (only when the private match-ingestion endpoint is implemented)
+- `CASHFREE_CLIENT_ID` (required for Cashfree checkout)\n- `CASHFREE_CLIENT_SECRET` (required for Cashfree checkout and webhook signature verification)\n\nRequired non-secret Worker variables: `WEBAPP_URL`, `CASHFREE_PLAN_AMOUNT` (INR), and `CASHFREE_ENV` (`sandbox` or `production`).\n\n- `MATCH_INGEST_SECRET` (only when the private match-ingestion endpoint is implemented)
 
