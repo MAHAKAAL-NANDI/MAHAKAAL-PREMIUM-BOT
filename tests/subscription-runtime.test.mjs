@@ -16,6 +16,15 @@ function mockDb(initialRows = []) {
           if (sql.includes("SELECT user_id, username, trial_used")) return rows.get(String(values[0])) || null;
           throw new Error("Unexpected SELECT: " + sql);
         },
+        async all() {
+          if (sql.includes("SELECT user_id FROM subscribers")) {
+            return { results: [...rows.values()].filter(row =>
+              row.access_until != null && Number(row.access_until) <= Number(values[0]) &&
+              ["trial", "paid", "revoked"].includes(String(row.access_type))
+            ).sort((a, b) => Number(a.access_until) - Number(b.access_until)).slice(0, 25).map(row => ({ user_id: row.user_id })) };
+          }
+          throw new Error("Unexpected query: " + sql);
+        },
         async run() {
           statements.push({ sql, values });
           if (sql.startsWith("INSERT INTO subscribers")) {
@@ -29,6 +38,12 @@ function mockDb(initialRows = []) {
             const [until, id] = values;
             const row = rows.get(String(id));
             if (row) { row.access_until = until; row.access_type = "revoked"; }
+          } else if (sql.startsWith("UPDATE subscribers SET access_type = 'expired'")) {
+            const [id, now] = values;
+            const row = rows.get(String(id));
+            if (row && Number(row.access_until) <= Number(now) && ["trial", "paid", "revoked"].includes(row.access_type)) {
+              row.access_type = "expired";
+            }
           } else {
             throw new Error("Unexpected mutation: " + sql);
           }
@@ -114,5 +129,79 @@ test("revoked and expired subscribers cannot obtain a fresh channel invite", asy
     const calls = await sendCommand({ command: "/join", db });
     assert.deepEqual(calls.map(call => call.method), ["sendMessage"]);
     assert.match(calls[0].payload.text, /No active subscription/);
+  }
+});
+
+
+async function runExpiry(db, fetchImpl) {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = fetchImpl;
+  try {
+    let scheduledWork;
+    await worker.scheduled({}, {
+      MAHAKAAL_DB: db,
+      TELEGRAM_BOT_TOKEN: "test-token",
+      CHANNEL_ID: "-100123",
+      ADMIN_ID: "999"
+    }, { waitUntil(promise) { scheduledWork = promise; } });
+    await scheduledWork;
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+test("scheduled expiry removes channel access before marking subscribers expired", async () => {
+  const originalNow = Date.now;
+  Date.now = () => 1_800_000_000_000;
+  const db = mockDb([
+    { user_id: "2001", access_until: 1_799_999_000, access_type: "trial" },
+    { user_id: "2002", access_until: 1_799_999_100, access_type: "paid" }
+  ]);
+  const calls = [];
+  try {
+    await runExpiry(db, async (url, init) => {
+      const method = String(url).split("/").pop();
+      calls.push({ method, payload: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ ok: true, result: true }), { status: 200 });
+    });
+    assert.equal(db.rows.get("2001").access_type, "expired");
+    assert.equal(db.rows.get("2002").access_type, "expired");
+    assert.deepEqual(calls.map(call => call.method), [
+      "banChatMember", "unbanChatMember", "banChatMember", "unbanChatMember"
+    ]);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test("failed scheduled expiry remains eligible and succeeds on the next run", async () => {
+  const originalNow = Date.now;
+  Date.now = () => 1_800_000_000_000;
+  const db = mockDb([
+    { user_id: "3001", access_until: 1_799_999_000, access_type: "paid" }
+  ]);
+  let failFirstBan = true;
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    const method = String(url).split("/").pop();
+    const payload = JSON.parse(init.body);
+    calls.push({ method, payload });
+    if (method === "banChatMember" && failFirstBan) {
+      failFirstBan = false;
+      return new Response(JSON.stringify({ ok: false, description: "temporary Telegram failure" }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ ok: true, result: true }), { status: 200 });
+  };
+  try {
+    await runExpiry(db, fetchImpl);
+    assert.equal(db.rows.get("3001").access_type, "paid", "failed removal must not mark the row expired");
+    assert.ok(calls.some(call => call.method === "sendMessage" && /will be retried/.test(call.payload.text)));
+
+    await runExpiry(db, fetchImpl);
+    assert.equal(db.rows.get("3001").access_type, "expired", "successful retry should mark the row expired");
+    assert.deepEqual(calls.filter(call => ["banChatMember", "unbanChatMember"].includes(call.method)).map(call => call.method),
+      ["banChatMember", "banChatMember", "unbanChatMember"]);
+  } finally {
+    Date.now = originalNow;
   }
 });
