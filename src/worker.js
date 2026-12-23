@@ -144,6 +144,123 @@ async function startTrialForWebApp(env, user) {
   return { ok: true, message: "Your 3-day trial is active.", invite_link: link };
 }
 
+
+function cashfreeBase(env) {
+  return env.CASHFREE_ENV === "production" ? "https://api.cashfree.com/pg" : "https://sandbox.cashfree.com/pg";
+}
+function cashfreeHeaders(env) {
+  return {
+    "content-type": "application/json",
+    "x-api-version": "2025-01-01",
+    "x-client-id": required(env, "CASHFREE_CLIENT_ID"),
+    "x-client-secret": required(env, "CASHFREE_CLIENT_SECRET")
+  };
+}
+async function handleCreatePayment(request, env, url) {
+  if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+  if (request.headers.get("Origin") && request.headers.get("Origin") !== url.origin) return json({ error: "Origin not allowed" }, 403);
+  let body;
+  try { body = await request.json(); } catch { return json({ error: "Invalid request body" }, 400); }
+  try {
+    const user = await verifyTelegramInitData(body.initData, env);
+    const amount = Number(env.CASHFREE_PLAN_AMOUNT);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) {
+      return json({ error: "Premium price is not configured. Please contact the administrator." }, 503);
+    }
+    const orderId = "mk_" + crypto.randomUUID().replace(/-/g, "");
+    const cashfreeResponse = await fetch(cashfreeBase(env) + "/orders", {
+      method: "POST",
+      headers: cashfreeHeaders(env),
+      body: JSON.stringify({
+        order_id: orderId,
+        order_amount: Number(amount.toFixed(2)),
+        order_currency: "INR",
+        customer_details: {
+          customer_id: String(user.id),
+          customer_phone: "9999999999",
+          customer_email: `telegram-${String(user.id)}@members.mahakaal.invalid`
+        },
+        order_note: "MAHAKAAL premium access - 24 hours",
+        order_meta: {
+          return_url: url.origin + "/?payment=return",
+          notify_url: url.origin + "/api/cashfree/webhook"
+        }
+      })
+    });
+    const order = await cashfreeResponse.json();
+    if (!cashfreeResponse.ok || !order.payment_session_id || order.order_id !== orderId) {
+      console.error("Cashfree order creation failed:", cashfreeResponse.status);
+      return json({ error: "Payment checkout is temporarily unavailable." }, 502);
+    }
+    await env.MAHAKAAL_DB.prepare(
+      "INSERT INTO cashfree_orders (order_id, user_id, amount, currency, status, created_at) VALUES (?, ?, ?, 'INR', 'PENDING', ?)"
+    ).bind(orderId, String(user.id), Number(amount.toFixed(2)), Math.floor(Date.now() / 1000)).run();
+    return json({
+      order_id: orderId,
+      payment_session_id: order.payment_session_id,
+      amount: Number(amount.toFixed(2)),
+      currency: "INR",
+      mode: env.CASHFREE_ENV === "production" ? "production" : "sandbox"
+    });
+  } catch (error) {
+    const status = /missing|expired|signature|identity|session/i.test(error.message) ? 401 : 503;
+    if (status !== 401) console.error("Cashfree checkout setup failed:", error.message);
+    return json({ error: status === 401 ? error.message : "Payment checkout is temporarily unavailable." }, status);
+  }
+}
+async function verifyCashfreeSignature(rawBody, request, secret) {
+  const timestamp = request.headers.get("x-webhook-timestamp");
+  const supplied = request.headers.get("x-webhook-signature");
+  if (!timestamp || !supplied) return false;
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(timestamp + rawBody)));
+  let binary = "";
+  for (const byte of digest) binary += String.fromCharCode(byte);
+  const expected = btoa(binary);
+  if (expected.length !== supplied.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < expected.length; i++) mismatch |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
+  return mismatch === 0;
+}
+async function handleCashfreeWebhook(request, env) {
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+  const secret = env.CASHFREE_CLIENT_SECRET;
+  if (!secret) return new Response("Payment webhook is not configured", { status: 503 });
+  const rawBody = await request.text();
+  if (!await verifyCashfreeSignature(rawBody, request, secret)) return new Response("Invalid signature", { status: 401 });
+  let event;
+  try { event = JSON.parse(rawBody); } catch { return new Response("Invalid payload", { status: 400 }); }
+  const data = event.data || {};
+  const order = data.order || {};
+  const payment = data.payment || {};
+  if (event.type !== "PAYMENT_SUCCESS_WEBHOOK" || payment.payment_status !== "SUCCESS") return json({ ok: true, ignored: true });
+  const orderId = String(order.order_id || "");
+  if (!/^mk_[a-f0-9]{32}$/i.test(orderId)) return new Response("Unknown order", { status: 400 });
+  const stored = await env.MAHAKAAL_DB.prepare(
+    "SELECT order_id, user_id, amount, currency, status FROM cashfree_orders WHERE order_id = ?"
+  ).bind(orderId).first();
+  if (!stored || stored.currency !== "INR" ||
+      Math.round(Number(order.order_amount) * 100) !== Math.round(Number(stored.amount) * 100) ||
+      Math.round(Number(payment.payment_amount) * 100) !== Math.round(Number(stored.amount) * 100)) {
+    return new Response("Order validation failed", { status: 400 });
+  }
+  const now = Math.floor(Date.now() / 1000);
+  await env.MAHAKAAL_DB.batch([
+    env.MAHAKAAL_DB.prepare(
+      "UPDATE cashfree_orders SET status = 'SUCCESS', cf_payment_id = ?, paid_at = COALESCE(paid_at, ?) WHERE order_id = ? AND status IN ('PENDING', 'FAILED', 'SUCCESS')"
+    ).bind(String(payment.cf_payment_id || ""), now, orderId),
+    env.MAHAKAAL_DB.prepare(
+      "INSERT INTO subscribers (user_id, username, trial_used, access_until, access_type) SELECT user_id, '', 0, ?, 'paid' FROM cashfree_orders WHERE order_id = ? AND status = 'SUCCESS' AND fulfilled_at IS NULL AND 1=1 ON CONFLICT(user_id) DO UPDATE SET access_until = MAX(COALESCE(subscribers.access_until, 0), ?) + ?, access_type = 'paid'"
+    ).bind(now + PAID_SECONDS, orderId, now, PAID_SECONDS),
+    env.MAHAKAAL_DB.prepare(
+      "UPDATE cashfree_orders SET fulfilled_at = ? WHERE order_id = ? AND status = 'SUCCESS' AND fulfilled_at IS NULL"
+    ).bind(now, orderId)
+  ]);
+  return json({ ok: true });
+}
+
 async function handleDashboard(request, env, url) {
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
   if (request.headers.get("Origin") && request.headers.get("Origin") !== url.origin) return json({ error: "Origin not allowed" }, 403);
@@ -305,6 +422,8 @@ export default {
     if (request.method === "GET" && url.pathname === "/health") return json({ ok: true, service: "mahakaal-premium-bot" });
     if (url.pathname === "/api/dashboard") return handleDashboard(request, env, url);
     if (url.pathname === "/api/trial") return handleWebTrial(request, env, url);
+    if (url.pathname === "/api/create-payment") return handleCreatePayment(request, env, url);
+    if (url.pathname === "/api/cashfree/webhook") return handleCashfreeWebhook(request, env);
     if (request.method === "POST" && url.pathname === "/telegram/webhook") return handleUpdate(request, env);
     if (env.ASSETS) return env.ASSETS.fetch(request);
     return new Response("Not found", { status: 404 });
