@@ -168,6 +168,12 @@ async function handleCreatePayment(request, env, url) {
     if (!Number.isFinite(amount) || amount <= 0 || amount > 100000) {
       return json({ error: "Premium price is not configured. Please contact the administrator." }, 503);
     }
+    const customerPhone = String(body.customerPhone || "").replace(/[^0-9]/g, "");
+    const customerEmail = String(body.customerEmail || "").trim().toLowerCase();
+    if (!/^\\d{10,15}$/.test(customerPhone) || customerEmail.length > 254 ||
+        !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(customerEmail)) {
+      return json({ error: "Enter a valid mobile number and email address for the payment receipt." }, 400);
+    }
     const orderId = "mk_" + crypto.randomUUID().replace(/-/g, "");
     const cashfreeResponse = await fetch(cashfreeBase(env) + "/orders", {
       method: "POST",
@@ -178,8 +184,8 @@ async function handleCreatePayment(request, env, url) {
         order_currency: "INR",
         customer_details: {
           customer_id: String(user.id),
-          customer_phone: "9999999999",
-          customer_email: `telegram-${String(user.id)}@members.mahakaal.invalid`
+          customer_phone: customerPhone,
+          customer_email: customerEmail
         },
         order_note: "MAHAKAAL premium access - 24 hours",
         order_meta: {
