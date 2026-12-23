@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#090b10"><title>MAHAKAAL — Member Access</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://telegram.org/js/telegram-web-app.js"></script><script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
 <style>
 :root{color-scheme:dark;--bg:#090b10;--panel:#11151d;--line:rgba(220,190,130,.18);--gold:#d7b879;--muted:#9299a7;--white:#f4f1e9;--green:#9dc8a7}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#29251c 0%,#11131a 38%,var(--bg) 72%);color:var(--white);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
@@ -24,7 +24,7 @@
 <article class="card"><div class="cardhead"><h2>Your membership</h2><span class="tag">Account</span></div><div class="statline"><span>Member</span><strong id="member">Connect Telegram</strong></div><div class="statline"><span>Access status</span><strong class="gold" id="status">Not connected</strong></div><div class="statline"><span>Plan</span><strong id="plan">—</strong></div><div class="statline"><span>Access valid until</span><strong id="expiry">—</strong></div><button class="action" id="connect">CHECKING TELEGRAM…</button><div class="note" id="hint">Open this page from the official MAHAKAAL bot.</div></article>
 </section>
 <section class="locked"><div class="lockedtop"><span class="eyebrow">Premium intelligence</span><span class="lockicon">⌑</span></div><h3>Betfair volume & premium insights</h3><p>Protected research content is available only while your subscription is active. Match details and countdown remain public.</p><div class="preview" id="premium-data">Market pressure · Volume movement · Premium match intelligence · Research notes</div><button class="action secondary" id="access">CHECK PREMIUM ACCESS</button></section>
-<section class="lower"><article class="card"><div class="cardhead"><h2>Trial & renewal</h2><span class="tag">Membership</span></div><div class="statline"><span>First trial</span><strong>3 days · one time</strong></div><div class="statline"><span>Paid access</span><strong>24 hours per payment</strong></div><div class="statline"><span>Renewal</span><strong>Daily</strong></div><p class="empty">Trial eligibility and payment approval are confirmed securely by the MAHAKAAL bot.</p></article><article class="card"><div class="cardhead"><h2>Need assistance?</h2><span class="tag">Support</span></div><p class="empty">For payment verification, access issues or account help, contact the official MAHAKAAL administrator through the bot.</p><button class="action secondary" id="help">OPEN TELEGRAM BOT</button></article></section>
+<section class="lower"><article class="card"><div class="cardhead"><h2>Trial & renewal</h2><span class="tag">Membership</span></div><div class="statline"><span>First trial</span><strong>3 days · one time</strong></div><div class="statline"><span>Paid access</span><strong>24 hours per payment</strong></div><div class="statline"><span>Renewal</span><strong>Daily</strong></div><p class="empty">Your first trial is free for 3 days. Paid membership gives 24 hours of access per successful payment.</p><button class="action" id="buy" hidden>BUY 24-HOUR PREMIUM ACCESS</button><p class="note" id="payment-note">Secure checkout by Cashfree.</p></article><article class="card"><div class="cardhead"><h2>Need assistance?</h2><span class="tag">Support</span></div><p class="empty">For payment verification, access issues or account help, contact the official MAHAKAAL administrator through the bot.</p><button class="action secondary" id="help">OPEN TELEGRAM BOT</button></article></section>
 <footer class="footer"><span>MAHAKAAL · PRIVATE MEMBER SERVICE</span><span>ACCESS IS SUBJECT TO ACTIVE ENTITLEMENT</span></footer>
 </main>
 <script>
@@ -32,12 +32,12 @@
  const tg=window.Telegram&&window.Telegram.WebApp;
  const button=document.getElementById('connect');
  const hint=document.getElementById('hint');
- let supportLink=null;
+ let supportLink=null;\n let paymentAmount=null;\n let cashfreeMode='sandbox';
  const fmt=(s)=>s?new Date(Number(s)*1000).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'—';
  const setText=(id,value)=>{document.getElementById(id).textContent=value??'—';};
  async function post(path){const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({initData:tg.initData})});const data=await response.json();if(!response.ok)throw new Error(data.error||data.message||'Request failed');return data;}
  function render(data){
-   supportLink=data.support_url||null;
+   supportLink=data.support_url||null;\n   paymentAmount=data.payment&&data.payment.amount?Number(data.payment.amount):null;\n   const buy=document.getElementById('buy');\n   buy.hidden=!paymentAmount;\n   buy.textContent=paymentAmount?'BUY 24-HOUR ACCESS · ₹'+paymentAmount.toFixed(2):'PAYMENT NOT CONFIGURED';\n   document.getElementById('payment-note').textContent=paymentAmount?'Secure payment powered by Cashfree. Access starts after verified payment.':'Paid checkout will be available after the administrator configures the plan price.';
    setText('member',data.member.username?'@'+data.member.username:(data.member.name||'Telegram member'));
    const m=data.membership;
    setText('status',m.active?'ACTIVE':'INACTIVE');
@@ -75,6 +75,15 @@
      else hint.textContent=data.message||'Trial could not be activated.';
      await refresh();
    }catch(e){hint.textContent=e.message;button.disabled=false;}
+ });
+ document.getElementById('buy').addEventListener('click',async()=>{
+   if(!tg||!tg.initData){hint.textContent='Open this dashboard inside Telegram to purchase.';return;}
+   const buy=document.getElementById('buy');buy.disabled=true;buy.textContent='CREATING SECURE CHECKOUT…';
+   try{
+     const order=await post('/api/create-payment');
+     const cashfree=Cashfree({mode:order.mode});
+     await cashfree.checkout({paymentSessionId:order.payment_session_id,redirectTarget:'_self'});
+   }catch(e){hint.textContent=e.message||'Checkout could not be opened.';buy.disabled=false;buy.textContent='BUY 24-HOUR ACCESS · ₹'+(paymentAmount||'');}
  });
  document.getElementById('access').addEventListener('click',refresh);
  document.getElementById('help').addEventListener('click',()=>{if(supportLink&&tg&&tg.openTelegramLink)tg.openTelegramLink(supportLink);else hint.textContent='Support link is not configured yet. Contact the administrator through the official bot.';});
