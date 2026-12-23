@@ -29,7 +29,7 @@ function mockDb(initialRows = []) {
           statements.push({ sql, values });
           if (sql.startsWith("INSERT INTO subscribers")) {
             const [id, username, until] = values;
-            rows.set(String(id), { user_id: String(id), username, trial_used: 0, access_until: until, access_type: "paid" });
+            rows.set(String(id), { user_id: String(id), username, trial_used: 1, access_until: until, access_type: "paid" });
           } else if (sql.startsWith("UPDATE subscribers SET access_until = ?, access_type = 'paid'")) {
             const [until, id] = values;
             const row = rows.get(String(id));
@@ -95,6 +95,7 @@ test("admin approval creates a paid entitlement for exactly 24 hours and issues 
     const calls = await sendCommand({ command: "/approve 9001", db });
     const row = db.rows.get("9001");
     assert.equal(row.access_type, "paid");
+    assert.equal(row.trial_used, 1, "a paid-first account must not claim a trial later");
     assert.equal(row.access_until, Math.floor(now / 1000) + 86400);
     assert.deepEqual(calls.map(call => call.method), ["createChatInviteLink", "sendMessage"]);
     assert.match(calls[1].payload.text, /Approved user 9001 for 24 hours/);
