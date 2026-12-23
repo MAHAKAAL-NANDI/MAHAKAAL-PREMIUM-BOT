@@ -392,6 +392,19 @@ async function handleUpdate(request, env) {
   }
   return json({ ok: true });
 }
+async function ensureTelegramWebhook(env) {
+  const webhookUrl = "https://mahakaal-premium-bot.das-personal2027.workers.dev/telegram/webhook";
+  const info = await telegram(env, "getWebhookInfo");
+  if (info.url === webhookUrl) return;
+  await telegram(env, "setWebhook", {
+    url: webhookUrl,
+    secret_token: required(env, "TELEGRAM_WEBHOOK_SECRET"),
+    allowed_updates: ["message"],
+    drop_pending_updates: false
+  });
+  console.log("Telegram webhook registered or corrected.");
+}
+
 async function expireSubscribers(env) {
   const now = Math.floor(Date.now() / 1000);
   // Process a bounded batch so a large expiry backlog cannot monopolize one
@@ -436,6 +449,13 @@ export default {
     return new Response("Not found", { status: 404 });
   },
   async scheduled(_event, env, ctx) {
-    ctx.waitUntil(expireSubscribers(env));
+    ctx.waitUntil((async () => {
+      try {
+        await ensureTelegramWebhook(env);
+      } catch (error) {
+        console.error("Telegram webhook registration failed:", error.message);
+      }
+      await expireSubscribers(env);
+    })());
   }
 };
