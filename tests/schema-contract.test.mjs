@@ -149,3 +149,14 @@ test("Cashfree order is persisted before the provider call so early webhooks can
   assert.ok(ledgerWrite < providerCall, "the ledger row must exist before Cashfree can send a webhook");
   assert.ok(checkout.includes("UPDATE cashfree_orders SET status = 'FAILED'"), "failed provider creation must close the pending order");
 });
+
+test("expired channel-owner accounts lose bot entitlement and are not retried", () => {
+  const expiry = worker.slice(worker.indexOf("async function expireSubscribers"), worker.indexOf("export default"));
+  assert.match(expiry, /\/can't remove chat owner\/i);
+  assert.ok(expiry.includes("SET access_type = 'expired_owner'"));
+  assert.ok(expiry.includes("ownerSkips.push(String(row.user_id))"));
+  assert.ok(expiry.includes("No further removal retries will be made for these accounts."));
+  assert.ok(expiry.includes("Channel-owner expiry notice failed"));
+  assert.ok(expiry.includes("Could not record unremovable channel owner expiry"));
+  assert.ok(expiry.includes("Failed accounts will be retried on the next scheduled run."));
+});
