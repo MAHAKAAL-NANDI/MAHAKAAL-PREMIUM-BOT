@@ -175,33 +175,49 @@ async function handleCreatePayment(request, env, url) {
       return json({ error: "Enter a valid mobile number and email address for the payment receipt." }, 400);
     }
     const orderId = "mk_" + crypto.randomUUID().replace(/-/g, "");
-    const cashfreeResponse = await fetch(cashfreeBase(env) + "/orders", {
-      method: "POST",
-      headers: cashfreeHeaders(env),
-      body: JSON.stringify({
-        order_id: orderId,
-        order_amount: Number(amount.toFixed(2)),
-        order_currency: "INR",
-        customer_details: {
-          customer_id: String(user.id),
-          customer_phone: customerPhone,
-          customer_email: customerEmail
-        },
-        order_note: "MAHAKAAL premium access - 24 hours",
-        order_meta: {
-          return_url: url.origin + "/?payment=return",
-          notify_url: url.origin + "/api/cashfree/webhook"
-        }
-      })
-    });
-    const order = await cashfreeResponse.json();
-    if (!cashfreeResponse.ok || !order.payment_session_id || order.order_id !== orderId) {
-      console.error("Cashfree order creation failed:", cashfreeResponse.status);
-      return json({ error: "Payment checkout is temporarily unavailable." }, 502);
-    }
+    // Persist the local order before contacting Cashfree. A webhook can arrive
+    // immediately after Cashfree accepts the order, and must never race ahead of
+    // the D1 ledger row (otherwise a genuine payment could be rejected as unknown).
     await env.MAHAKAAL_DB.prepare(
       "INSERT INTO cashfree_orders (order_id, user_id, amount, currency, status, created_at) VALUES (?, ?, ?, 'INR', 'PENDING', ?)"
     ).bind(orderId, String(user.id), Number(amount.toFixed(2)), Math.floor(Date.now() / 1000)).run();
+
+    let cashfreeResponse;
+    let order;
+    try {
+      cashfreeResponse = await fetch(cashfreeBase(env) + "/orders", {
+        method: "POST",
+        headers: cashfreeHeaders(env),
+        body: JSON.stringify({
+          order_id: orderId,
+          order_amount: Number(amount.toFixed(2)),
+          order_currency: "INR",
+          customer_details: {
+            customer_id: String(user.id),
+            customer_phone: customerPhone,
+            customer_email: customerEmail
+          },
+          order_note: "MAHAKAAL premium access - 24 hours",
+          order_meta: {
+            return_url: url.origin + "/?payment=return",
+            notify_url: url.origin + "/api/cashfree/webhook"
+          }
+        })
+      });
+      order = await cashfreeResponse.json();
+    } catch (error) {
+      await env.MAHAKAAL_DB.prepare(
+        "UPDATE cashfree_orders SET status = 'FAILED' WHERE order_id = ? AND status = 'PENDING'"
+      ).bind(orderId).run();
+      throw error;
+    }
+    if (!cashfreeResponse.ok || !order.payment_session_id || order.order_id !== orderId) {
+      await env.MAHAKAAL_DB.prepare(
+        "UPDATE cashfree_orders SET status = 'FAILED' WHERE order_id = ? AND status = 'PENDING'"
+      ).bind(orderId).run();
+      console.error("Cashfree order creation failed:", cashfreeResponse.status);
+      return json({ error: "Payment checkout is temporarily unavailable." }, 502);
+    }
     return json({
       order_id: orderId,
       payment_session_id: order.payment_session_id,
