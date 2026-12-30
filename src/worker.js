@@ -20,7 +20,13 @@ async function telegram(env, method, payload = {}) {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload)
   });
   const result = await response.json();
-  if (!response.ok || !result.ok) throw new Error(`Telegram API ${method} failed`);
+  if (!response.ok || !result.ok) {
+    // Keep the provider's actionable error (e.g. not enough rights or
+    // user_not_participant) in logs without ever logging the bot token.
+    const description = String(result.description || "unknown Telegram API error").slice(0, 240);
+    const code = Number(result.error_code || response.status || 0);
+    throw new Error(`Telegram API ${method} failed (HTTP ${code}): ${description}`);
+  }
   return result.result;
 }
 async function sendMessage(env, chatId, text) {
