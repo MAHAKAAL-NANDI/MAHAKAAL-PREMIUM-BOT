@@ -444,6 +444,7 @@ async function expireSubscribers(env) {
     "SELECT user_id FROM subscribers WHERE access_until IS NOT NULL AND access_until <= ? AND access_type IN ('trial', 'paid', 'revoked') ORDER BY access_until ASC LIMIT 25"
   ).bind(now).all();
   const failures = [];
+  const ownerSkips = [];
   for (const row of expired.results || []) {
     try {
       await telegram(env, "banChatMember", { chat_id: required(env, "CHANNEL_ID"), user_id: Number(row.user_id), revoke_messages: false });
@@ -452,8 +453,33 @@ async function expireSubscribers(env) {
         "UPDATE subscribers SET access_type = 'expired' WHERE user_id = ? AND access_until <= ? AND access_type IN ('trial', 'paid', 'revoked')"
       ).bind(String(row.user_id), now).run();
     } catch (error) {
-      failures.push(String(row.user_id));
-      console.error("Expiry removal failed for subscriber:", error.message);
+      if (/can't remove chat owner/i.test(String(error.message || error))) {
+        // Telegram channel owners cannot be removed. End the bot entitlement and
+        // persist this terminal state so the five-minute expiry job won't retry it.
+        try {
+          await env.MAHAKAAL_DB.prepare(
+            "UPDATE subscribers SET access_type = 'expired_owner' WHERE user_id = ? AND access_until <= ? AND access_type IN ('trial', 'paid', 'revoked')"
+          ).bind(String(row.user_id), now).run();
+          ownerSkips.push(String(row.user_id));
+          console.warn("Expiry removal skipped for channel owner; entitlement expired:", String(row.user_id));
+        } catch (recordError) {
+          failures.push(String(row.user_id));
+          console.error("Could not record unremovable channel owner expiry:", recordError.message);
+        }
+      } else {
+        failures.push(String(row.user_id));
+        console.error("Expiry removal failed for subscriber:", error.message);
+      }
+    }
+  }
+  if (ownerSkips.length) {
+    const sample = ownerSkips.slice(0, 5).join(", ");
+    const suffix = ownerSkips.length > 5 ? ", ..." : "";
+    try {
+      await sendMessage(env, required(env, "ADMIN_ID"),
+        `NOTICE: ${ownerSkips.length} expired subscriber account(s) belong to the channel owner and cannot be removed by Telegram. Their bot access entitlement has been marked expired. Affected user IDs (first 5): ${sample}${suffix}. No further removal retries will be made for these accounts.`);
+    } catch (notifyError) {
+      console.error("Channel-owner expiry notice failed:", notifyError.message);
     }
   }
   if (failures.length) {
