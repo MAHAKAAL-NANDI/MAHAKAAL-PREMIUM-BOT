@@ -102,16 +102,10 @@ function successEvent(overrides = {}) {
 }
 
 async function deliver(request, db) {
-  const originalCrypto = globalThis.crypto;
-  globalThis.crypto = webcrypto;
-  try {
-    return await worker.fetch(request, {
-      CASHFREE_CLIENT_SECRET: SECRET,
-      MAHAKAAL_DB: db
-    });
-  } finally {
-    globalThis.crypto = originalCrypto;
-  }
+  return worker.fetch(request, {
+    CASHFREE_CLIENT_SECRET: SECRET,
+    MAHAKAAL_DB: db
+  });
 }
 
 test("Cashfree webhook rejects an invalid signature without changing the order or entitlement", async () => {
