@@ -139,3 +139,13 @@ test("Cashfree customer phone and email validation accepts standard input patter
   assert.ok(page.includes("/^\\+?[0-9\\s()-]{10,20}$/"));
   assert.ok(page.includes("/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/"));
 });
+
+test("Cashfree order is persisted before the provider call so early webhooks can resolve it", () => {
+  const checkout = worker.slice(worker.indexOf("async function handleCreatePayment"), worker.indexOf("async function verifyCashfreeSignature"));
+  const ledgerWrite = checkout.indexOf("INSERT INTO cashfree_orders");
+  const providerCall = checkout.indexOf('fetch(cashfreeBase(env) + "/orders"');
+  assert.ok(ledgerWrite >= 0, "checkout must create the local order ledger row");
+  assert.ok(providerCall >= 0, "checkout must call Cashfree");
+  assert.ok(ledgerWrite < providerCall, "the ledger row must exist before Cashfree can send a webhook");
+  assert.ok(checkout.includes("UPDATE cashfree_orders SET status = 'FAILED'"), "failed provider creation must close the pending order");
+});
